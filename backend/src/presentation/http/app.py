@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
-from urllib.parse import urlparse
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +17,7 @@ from src.domain.errors import (
     ModelNotFoundError,
     UnknownAgentError,
 )
+from src.infrastructure.config.settings import get_settings
 from src.presentation.http.errors import (
     handle_config_error,
     handle_model_catalog_error,
@@ -27,26 +26,6 @@ from src.presentation.http.errors import (
     handle_unknown_agent_error,
 )
 from src.presentation.http.routes import agents, chat, model_info
-
-DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
-
-
-def cors_origins(value: str | None) -> list[str]:
-    if value is None:
-        return list(DEFAULT_CORS_ORIGINS)
-    origins: list[str] = []
-    for item in value.split(","):
-        origin = item.strip().rstrip("/")
-        parsed = urlparse(origin)
-        if (
-            parsed.scheme in {"http", "https"}
-            and parsed.netloc
-            and not parsed.path
-            and not parsed.query
-            and not parsed.fragment
-        ):
-            origins.append(origin)
-    return origins
 
 
 def create_app(
@@ -65,7 +44,7 @@ def create_app(
     app.state.tracker_factory = tracker_factory
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins(os.getenv("CORS_ORIGINS")),
+        allow_origins=get_settings().cors_origins,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )

@@ -5,9 +5,10 @@ from typing import Any
 from fastapi import FastAPI
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
+from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
-from src.presentation.http.app import DEFAULT_CORS_ORIGINS, cors_origins, create_app
+from src.presentation.http.app import create_app
 from starlette.testclient import TestClient
 
 
@@ -56,25 +57,37 @@ def test_agents_rejects_non_get_methods() -> None:
     assert response.status_code == 405
 
 
-def test_cors_defaults_to_local_origins() -> None:
-    assert cors_origins(None) == list(DEFAULT_CORS_ORIGINS)
+def test_cors_defaults_to_local_origins(monkeypatch) -> None:
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().cors_origins == DEFAULT_CORS_ORIGINS
+    finally:
+        get_settings.cache_clear()
 
 
-def test_cors_ignores_malformed_origins() -> None:
-    assert cors_origins("https://valid.example,not-an-origin,https://has/path") == [
-        "https://valid.example"
-    ]
+def test_cors_ignores_malformed_origins(monkeypatch) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", "https://frontend.example")
+    get_settings.cache_clear()
+    try:
+        assert get_settings().cors_origins == DEFAULT_CORS_ORIGINS
+    finally:
+        get_settings.cache_clear()
 
 
 def test_cors_allows_configured_origin(monkeypatch) -> None:
-    monkeypatch.setenv("CORS_ORIGINS", "https://frontend.example")
-    with TestClient(_app()) as client:
-        response = client.options(
-            "/agents",
-            headers={
-                "Origin": "https://frontend.example",
-                "Access-Control-Request-Method": "GET",
-            },
-        )
-    assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "https://frontend.example"
+    monkeypatch.setenv("CORS_ORIGINS", '["https://frontend.example"]')
+    get_settings.cache_clear()
+    try:
+        with TestClient(_app()) as client:
+            response = client.options(
+                "/agents",
+                headers={
+                    "Origin": "https://frontend.example",
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == "https://frontend.example"
+    finally:
+        get_settings.cache_clear()

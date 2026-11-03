@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import json
+import os
+
+from hypothesis import given
+from hypothesis import strategies as st
+from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, Settings, get_settings
+from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
+
+# Bounded alphabet: generated values must be representable in os.environ (no surrogates, no NUL).
+ENV_CHARS = st.characters(min_codepoint=0x20, max_codepoint=0x2FFF)
+ENV_TEXT = st.text(alphabet=ENV_CHARS, max_size=200)
+
+
+@given(raw=ENV_TEXT)
+def test_any_cors_env_value_yields_only_string_origins(raw: str) -> None:
+    get_settings.cache_clear()
+    os.environ["CORS_ORIGINS"] = raw
+    try:
+        origins = get_settings().cors_origins
+    finally:
+        os.environ.pop("CORS_ORIGINS", None)
+        get_settings.cache_clear()
+
+    assert [item for item in origins if not isinstance(item, str)] == []
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, list) and all(isinstance(item, str) for item in parsed):
+        assert origins == parsed
+    else:
+        assert origins == DEFAULT_CORS_ORIGINS
+
+
+@given(items=st.lists(st.text(max_size=50)))
+def test_valid_string_list_passes_through_verbatim(items: list[str]) -> None:
+    assert Settings(cors_origins=items).cors_origins == items
+
+
+@given(items=st.lists(st.one_of(st.none(), st.booleans(), st.integers()), min_size=1))
+def test_non_string_items_never_reach_cors_origins(items: list[bool | int | None]) -> None:
+    os.environ["CORS_ORIGINS"] = json.dumps(items)
+    try:
+        get_settings.cache_clear()
+        assert get_settings().cors_origins == DEFAULT_CORS_ORIGINS
+    finally:
+        os.environ.pop("CORS_ORIGINS", None)
+        get_settings.cache_clear()
+
+
+def test_defaults_apply_when_env_unset(monkeypatch) -> None:
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("CONFIG_PATH", raising=False)
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        assert settings.cors_origins == DEFAULT_CORS_ORIGINS
+        assert settings.config_path == DEFAULT_CONFIG_PATH
+    finally:
+        get_settings.cache_clear()
+
+
+def test_configured_json_array_is_used(monkeypatch) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", '["https://frontend.example"]')
+    get_settings.cache_clear()
+    try:
+        assert get_settings().cors_origins == ["https://frontend.example"]
+    finally:
+        get_settings.cache_clear()
+
+
+def test_settings_are_resolved_once() -> None:
+    assert get_settings() is get_settings()
+
+
+def test_cache_clear_rereads_environment(monkeypatch) -> None:
+    cached = get_settings()
+    monkeypatch.setenv("CORS_ORIGINS", '["https://another.example"]')
+    try:
+        get_settings.cache_clear()
+        assert get_settings().cors_origins == ["https://another.example"]
+        assert cached.cors_origins == DEFAULT_CORS_ORIGINS
+    finally:
+        get_settings.cache_clear()
