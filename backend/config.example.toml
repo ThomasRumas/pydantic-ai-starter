@@ -1,0 +1,38 @@
+# Copy this file to `config.toml` and fill in your credentials.
+# `config.toml` is git-ignored; never commit real keys.
+
+[defaults]
+# Shared values. Every agent inherits fields not overridden below.
+api_key = "sk-your-api-key"
+
+# Base URL of the OpenAI-compatible chat completions endpoint, e.g.
+# "https://api.openai.com/v1" for OpenAI itself.
+base_url = "https://api.openai.com/v1"
+
+# Model name served at that endpoint.
+model = "gpt-4o-mini"
+
+# Fallback context window (in tokens) for endpoints that do not report
+# `n_ctx` in their `/models` response. Used for context compaction and the
+# usage gauge. Optional; defaults to 64000 when omitted.
+context_window = 64000
+
+# Optional per-agent overrides. Supported names: orchestrator, web_search,
+# custom_tools. Omit any field to inherit it from [defaults].
+[agents.orchestrator]
+# api_key = "sk-orchestrator-key"
+# base_url = "https://api.openai.com/v1"
+# model = "gpt-4o-mini"
+# context_window = 64000
+
+[agents.web_search]
+# api_key = "sk-search-key"
+# base_url = "https://api.openai.com/v1"
+# model = "gpt-4o-mini"
+# context_window = 64000
+
+[agents.custom_tools]
+# api_key = "sk-tools-key"
+# base_url = "https://api.openai.com/v1"
+# model = "gpt-4o-mini"
+# context_window = 64000

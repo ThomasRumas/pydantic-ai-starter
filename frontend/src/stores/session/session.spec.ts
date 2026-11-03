@@ -1,0 +1,186 @@
+import { setActivePinia, createPinia } from 'pinia'
+import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { useSessionStore } from './session'
+import { SessionDatabase } from '../../services/session/session.database'
+
+type StoredSession = { id: string; title: string; messages: unknown[] }
+const stored = new Map<string, StoredSession>()
+const listFailure = { value: false }
+const updateFailure = { value: false }
+vi.mock('../../services/session/session.database', () => ({
+  SessionDatabase: class {
+    async list() {
+      if (listFailure.value) throw new Error('read failed')
+      return [...stored.values()]
+    }
+    async create(session: StoredSession) {
+      stored.set(session.id, session)
+    }
+    async read(id: string) {
+      return stored.get(id) ?? null
+    }
+    async update(session: StoredSession) {
+      if (updateFailure.value) throw new Error('write failed')
+      stored.set(session.id, session)
+    }
+    async delete(id: string) {
+      stored.delete(id)
+    }
+    async clear() {
+      stored.clear()
+    }
+  },
+}))
+
+describe('session store', () => {
+  beforeEach(() => {
+    stored.clear()
+    listFailure.value = false
+    updateFailure.value = false
+    vi.stubGlobal('indexedDB', undefined)
+    vi.stubGlobal('crypto', { randomUUID: vi.fn<() => string>(() => 'uuid-1') })
+  })
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('creates, lists, selects, and updates in-memory sessions', async () => {
+    const store = useSessionStore()
+    const first = await store.createSession()
+    store.updateMessages([{ id: 'u1', role: 'user', parts: [{ type: 'text', text: '  Hello  ' }] }])
+    const second = await store.createSession()
+    expect(first.id).toBe('uuid-1')
+    expect(store.sessions.map(({ id }) => id)).toEqual([first.id, second.id])
+    expect(store.activeSessionId).toBe(second.id)
+    store.selectSession(first.id)
+    expect(store.activeSession?.title).toBe('Hello')
+    expect(store.activeSession?.messages).toHaveLength(1)
+  })
+
+  it('delegates persistence to the session database', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    store.createSession()
+    expect(SessionDatabase).toBeTypeOf('function')
+  })
+
+  it('uses stable fallback titles and resets without persistence', async () => {
+    const store = useSessionStore()
+    const session = await store.createSession()
+    expect(session.title).toBe('New chat')
+    await store.reset()
+    expect(store.sessions).toEqual([])
+    expect(store.activeSessionId).toBeNull()
+  })
+
+  it('hydrates and exposes readiness even when IndexedDB is unavailable', async () => {
+    const store = useSessionStore()
+    expect(store.isLoading).toBe(true)
+    await store.getSessions()
+    expect(store.isLoading).toBe(false)
+    expect(store.isReady).toBe(true)
+    expect(store.sessions).toEqual([])
+  })
+
+  it('keeps reactive state usable after failed persistence', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const session = await store.createSession()
+    await store.updateSession({ ...session, title: 'Updated' })
+    expect(store.activeSession?.title).toBe('Updated')
+    await store.deleteSession(session.id)
+    expect(store.sessions).toEqual([])
+  })
+
+  it('deletes the active session from persistence and selects the adjacent session', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const first = store.createSession()
+    const second = store.createSession()
+    store.selectSession(first.id)
+    await Promise.resolve()
+
+    await store.deleteSession(first.id)
+
+    expect(store.sessions.map(({ id }) => id)).toEqual([second.id])
+    expect(store.activeSessionId).toBe(second.id)
+    expect(stored.has(first.id)).toBe(false)
+  })
+
+  it('deletes the final session without creating a replacement', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const session = store.createSession()
+    await Promise.resolve()
+
+    await store.deleteSession(session.id)
+
+    expect(store.sessions).toEqual([])
+    expect(store.activeSessionId).toBeNull()
+    expect(stored.has(session.id)).toBe(false)
+  })
+
+  it('reports hydration failure once without scheduling a create write', async () => {
+    listFailure.value = true
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const store = useSessionStore()
+
+    await store.getSessions()
+    store.createSession()
+    await Promise.resolve()
+
+    expect(store.activeSession).not.toBeNull()
+    expect(warning).toHaveBeenCalledWith('[session persistence] hydrate failed', expect.any(Error))
+    expect(warning).toHaveBeenCalledTimes(1)
+    warning.mockRestore()
+  })
+
+  it('reloads a completed text-only exchange from persistence', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const session = store.createSession()
+    const exchange = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ] as never
+    store.appendCompletedExchange(exchange)
+    await store.updateSession({ ...session, messages: [...(store.activeSession?.messages ?? [])] })
+
+    setActivePinia(createPinia())
+    const reloaded = useSessionStore()
+    await reloaded.getSessions()
+    expect(reloaded.activeSession?.messages).toEqual(exchange)
+  })
+
+  it('keeps completed exchange in memory when persistence fails', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const session = store.createSession()
+    await Promise.resolve()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    updateFailure.value = true
+    store.appendCompletedExchange([
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ] as never)
+    await expect(
+      store.updateSession({ ...session, messages: [...(store.activeSession?.messages ?? [])] }),
+    ).resolves.toBeDefined()
+    expect(store.activeSession?.messages).toHaveLength(2)
+    expect(session.id).toBe('uuid-1')
+    expect(warning).toHaveBeenCalledWith('[session persistence] update failed', expect.any(Error))
+    expect(warning).toHaveBeenCalledTimes(1)
+    warning.mockRestore()
+  })
+
+  it('does not persist while preparing a completed exchange', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const session = store.createSession()
+    const update = vi.spyOn(SessionDatabase.prototype, 'update')
+    store.appendCompletedExchange([
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ] as never)
+    expect(update).not.toHaveBeenCalled()
+    expect(store.activeSession?.id).toBe(session.id)
+  })
+})

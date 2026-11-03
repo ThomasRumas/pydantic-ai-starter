@@ -1,0 +1,758 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick, ref } from 'vue'
+import type { UIMessage } from 'ai'
+import ChatPanel from './ChatPanel.vue'
+import { useSessionStore } from '../../stores/session/session.ts'
+import { SessionDatabase } from '../../services/session/session.database'
+
+const messages = vi.hoisted(() => ({ value: [] as unknown[] }))
+const status = ref('ready')
+const error = ref<Error | undefined>()
+const sendMessage = vi
+  .fn<({ text }: { text: string }) => Promise<void>>()
+  .mockResolvedValue(undefined)
+const stop = vi.fn<() => void>()
+const clearError = vi.fn<() => void>()
+const regenerate = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+let transportOptions: {
+  prepareSendMessagesRequest?: (request: {
+    id: string
+    messages: unknown[]
+    trigger: string
+    messageId: string
+  }) => { headers?: Record<string, string>; body: unknown }
+} = {}
+let chatOptions: { onData?: (data: { type: string; data?: unknown }) => void } = {}
+vi.mock('ai', () => ({
+  DefaultChatTransport: class {
+    constructor(options: unknown) {
+      transportOptions = options as typeof transportOptions
+      Object.assign(this, options)
+    }
+  },
+}))
+vi.mock('@ai-sdk/vue', () => ({
+  Chat: class {
+    get messages() {
+      return messages.value
+    }
+    set messages(value: unknown[]) {
+      messages.value = value
+    }
+    get status() {
+      return status.value
+    }
+    get error() {
+      return error.value
+    }
+    sendMessage = sendMessage
+    stop = stop
+    clearError = clearError
+    regenerate = regenerate
+    constructor(options: unknown) {
+      chatOptions = options as typeof chatOptions
+    }
+  },
+}))
+
+describe('ChatPanel', () => {
+  enableAutoUnmount(afterEach)
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    messages.value = []
+    status.value = 'ready'
+    error.value = undefined
+    vi.clearAllMocks()
+    chatOptions = {}
+    transportOptions = {}
+    await new SessionDatabase().clear()
+  })
+
+  it('sends active session id in chat transport headers', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    mount(ChatPanel)
+
+    const request = transportOptions.prepareSendMessagesRequest?.({
+      id: 'chat',
+      messages: [],
+      trigger: 'submit-message',
+      messageId: 'message',
+    })
+
+    expect(request?.headers).toEqual({ 'x-session-id': store.activeSessionId })
+  })
+
+  it('cleans reasoning metadata before sending chat history', () => {
+    mount(ChatPanel)
+
+    const request = transportOptions.prepareSendMessagesRequest?.({
+      id: 'chat',
+      messages: [
+        {
+          id: 'assistant',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'reasoning',
+              text: 'private',
+              id: 'reasoning-1',
+              providerMetadata: { provider: 'test' },
+              state: 'done',
+            },
+          ],
+        },
+      ],
+      trigger: 'submit-message',
+      messageId: 'message',
+    })
+
+    expect(request?.body).toEqual({
+      id: 'chat',
+      messages: [
+        {
+          id: 'assistant',
+          role: 'assistant',
+          parts: [{ type: 'reasoning', text: 'private' }],
+        },
+      ],
+      trigger: 'submit-message',
+      messageId: 'message',
+    })
+  })
+
+  it('forwards valid session metrics received from the data stream', () => {
+    const wrapper = mount(ChatPanel)
+    chatOptions.onData?.({
+      type: 'data-session-metrics',
+      data: { input_tokens: 4, output_tokens: 3, cache_read_tokens: 2, total_tokens: 7 },
+    })
+
+    expect(wrapper.emitted('metrics')).toEqual([
+      [{ input_tokens: 4, output_tokens: 3, cache_read_tokens: 2, total_tokens: 7 }],
+    ])
+  })
+  it.each([
+    { input_tokens: 4, output_tokens: 3, cache_read_tokens: 2 },
+    { input_tokens: 4, output_tokens: '3', cache_read_tokens: 2, total_tokens: 7 },
+    { input_tokens: 4, output_tokens: 3, cache_read_tokens: 2, total_tokens: Infinity },
+    null,
+  ])('ignores incomplete or invalid session metrics payloads', (data) => {
+    const wrapper = mount(ChatPanel)
+    chatOptions.onData?.({ type: 'data-session-metrics', data })
+
+    expect(wrapper.emitted('metrics')).toBeUndefined()
+  })
+  it('renders prompts and sends trimmed input', async () => {
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('  Hello  ')
+    await wrapper.get('form').trigger('submit')
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'Hello' })
+  })
+
+  it('hydrates an existing session and creates an empty session when needed', async () => {
+    const database = new SessionDatabase()
+    await database.create({
+      id: 'saved',
+      title: 'Saved chat',
+      messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'saved' }] }],
+    })
+    setActivePinia(createPinia())
+    const savedStore = useSessionStore()
+    const savedWrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(savedStore.activeSession?.id).toBe('saved'))
+    expect(messages.value).toEqual(savedStore.activeSession?.messages)
+    expect(savedWrapper.exists()).toBe(true)
+
+    await database.clear()
+    messages.value = []
+    setActivePinia(createPinia())
+    const emptyStore = useSessionStore()
+    mount(ChatPanel)
+    await vi.waitFor(() => expect(emptyStore.activeSession).not.toBeNull())
+    expect(emptyStore.activeSession?.messages).toEqual([])
+  })
+
+  it('synchronizes in-memory messages when hydration creates a session', async () => {
+    messages.value = [{ id: 'saved', role: 'assistant', parts: [{ type: 'text', text: 'saved' }] }]
+    const store = useSessionStore()
+    mount(ChatPanel)
+
+    await vi.waitFor(() => expect(store.activeSession?.messages).toEqual(messages.value))
+  })
+
+  it('clears an in-flight exchange when switching sessions', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    const second = store.createSession()
+    store.selectSession(first.id)
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ] as UIMessage[]
+    status.value = 'streaming'
+    await nextTick()
+    store.selectSession(second.id)
+    await nextTick()
+
+    status.value = 'ready'
+    await nextTick()
+
+    expect(store.activeSessionId).toBe(second.id)
+    expect(first.messages).toEqual([])
+    expect(stop).toHaveBeenCalled()
+    expect(clearError).toHaveBeenCalled()
+    expect(wrapper.get('textarea').element.value).toBe('')
+  })
+
+  it.each(['', '   ', '\n\t'])('does not submit a blank prompt: %j', async (prompt) => {
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue(prompt)
+    await wrapper.get('form').trigger('submit')
+
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('does not submit while chat is busy', async () => {
+    status.value = 'streaming'
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('clears the error before retrying', async () => {
+    error.value = new Error('failed')
+    const wrapper = mount(ChatPanel)
+    const retry = wrapper.findAll('button').find((button) => button.text() === 'Retry')
+    expect(retry).toBeDefined()
+    await retry!.trigger('click')
+
+    expect(clearError).toHaveBeenCalled()
+  })
+
+  it('contains a long error while keeping its inset and Retry action visible', () => {
+    const longError = `Request failed for https://example.com/${'unbroken'.repeat(30)}`
+    error.value = new Error(longError)
+    const wrapper = mount(ChatPanel)
+
+    const alert = wrapper.get('[role="alert"]')
+    const description = alert.get('[data-slot="alert-description"]')
+    const message = description.get('span')
+    const retry = description.get('button')
+
+    expect(alert.classes()).toEqual(expect.arrayContaining(['mx-5', 'w-auto', 'sm:mx-8']))
+    expect(alert.classes()).not.toContain('w-full')
+    expect(description.classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-wrap']))
+    expect(message.text()).toBe(longError)
+    expect(message.classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-1', 'break-words']))
+    expect(retry.text()).toBe('Retry')
+    expect(retry.classes()).toContain('shrink-0')
+  })
+
+  it('shows fallback error text in the contained alert', () => {
+    error.value = new Error('')
+    const wrapper = mount(ChatPanel)
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong. Try again.')
+    expect(wrapper.get('[role="alert"] button').text()).toBe('Retry')
+  })
+
+  it('regenerates after clearing a chat error', async () => {
+    error.value = new Error('failed')
+    const wrapper = mount(ChatPanel)
+    const retry = wrapper.findAll('button').find((button) => button.text() === 'Retry')
+    await retry!.trigger('click')
+
+    expect(clearError).toHaveBeenCalled()
+    expect(regenerate).toHaveBeenCalled()
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+  it('renders conversation tool activity and stop action', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    store.updateMessages([
+      {
+        id: 'a',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-x', state: 'output-error', toolCallId: 'x', errorText: 'no' },
+          { type: 'text', text: 'done' },
+        ],
+      },
+    ] as unknown as UIMessage[])
+    messages.value = store.activeSession?.messages ?? []
+    status.value = 'streaming'
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+    expect(wrapper.text()).toContain('x: failed — no')
+    await wrapper.get('[aria-label="Stop generating"]').trigger('click')
+    expect(stop).toHaveBeenCalled()
+  })
+
+  it('does not persist a stopped exchange if status later becomes ready', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    status.value = 'streaming'
+    await nextTick()
+    await wrapper.get('[aria-label="Stop generating"]').trigger('click')
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'partial' }] },
+    ]
+    status.value = 'ready'
+    await nextTick()
+
+    expect(store.activeSession?.messages).toEqual([])
+  })
+
+  it('renders assistant Markdown while keeping user text plain and safe', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    store.updateMessages([
+      {
+        id: 'u',
+        role: 'user',
+        parts: [{ type: 'text', text: '**literal** <script>alert(1)</script>' }],
+      },
+      {
+        id: 'a',
+        role: 'assistant',
+        parts: [{ type: 'text', text: '# Answer\n\n**safe** and [link](https://example.com)' }],
+      },
+    ] as unknown as UIMessage[])
+    messages.value = store.activeSession?.messages ?? []
+
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    expect(wrapper.get('[data-role="assistant"] h1').text()).toBe('Answer')
+    expect(wrapper.get('[data-role="assistant"] strong').text()).toBe('safe')
+    expect(wrapper.get('[data-role="assistant"] a').attributes('href')).toBe('https://example.com')
+    expect(wrapper.get('[data-role="user"] p:last-child').text()).toBe(
+      '**literal** <script>alert(1)</script>',
+    )
+    expect(wrapper.find('[data-role="user"] h1').exists()).toBe(false)
+    expect(wrapper.find('[data-role="user"] script').exists()).toBe(false)
+  })
+
+  it('sanitizes assistant XSS without changing persisted Markdown source', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    const source = '**safe** <img src=x onerror="alert(1)"> [bad](javascript:alert(1))'
+    store.updateMessages([
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: source }] },
+    ] as unknown as UIMessage[])
+    await store.updateSession({ ...session, messages: [...session.messages] })
+    messages.value = store.activeSession?.messages ?? []
+
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    const assistant = wrapper.get('[data-role="assistant"]')
+    expect(assistant.find('img[onerror]').exists()).toBe(false)
+    expect(assistant.find('a[href^="javascript:"]').exists()).toBe(false)
+    expect(assistant.text()).toContain('safe')
+    const stored = await new SessionDatabase().read(session.id)
+    expect(stored?.messages[1]?.parts[0]).toEqual({ type: 'text', text: source })
+    expect(JSON.stringify(stored?.messages)).not.toContain('<strong>')
+  })
+
+  it('persists only text from a completed ready exchange', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue(' prompt ')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      {
+        id: 'a',
+        role: 'assistant',
+        parts: [
+          { type: 'reasoning', text: 'hidden' },
+          { type: 'tool-x', state: 'output-available' },
+          { type: 'text', text: 'answer' },
+        ],
+      },
+    ]
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+    expect(store.activeSession?.messages[store.activeSession.messages.length - 2]?.parts).toEqual([
+      { type: 'text', text: 'prompt' },
+    ])
+    expect(store.activeSession?.messages[store.activeSession.messages.length - 1]?.parts).toEqual([
+      { type: 'text', text: 'answer' },
+    ])
+  })
+
+  it('updates the active session after a successful completion', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const updateSession = vi.spyOn(store, 'updateSession')
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+    expect(updateSession).toHaveBeenCalledTimes(1)
+    expect(updateSession).toHaveBeenCalledWith({
+      id: store.activeSession?.id,
+      title: 'New chat',
+      messages: [
+        { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+        { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+      ],
+    })
+  })
+
+  it('persists completed messages to IndexedDB after chat completion', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+
+    const stored = await new SessionDatabase().read(session.id)
+    expect(stored?.messages).toEqual([
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ])
+  })
+
+  it('persists a sanitized payload despite transient parts before ready', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const updateSession = vi.spyOn(store, 'updateSession')
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      {
+        id: 'u',
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'prompt' },
+          { type: 'reasoning', text: 'ignored' },
+        ],
+      },
+      {
+        id: 'a',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-x', state: 'output-available' },
+          { type: 'text', text: 'answer' },
+        ],
+      },
+    ]
+    status.value = 'streaming'
+    await nextTick()
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      {
+        id: 'a',
+        role: 'assistant',
+        parts: [
+          { type: 'reasoning', text: 'ignored' },
+          { type: 'tool-x', state: 'output-available' },
+          { type: 'text', text: 'answer' },
+        ],
+      },
+    ]
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+    expect(updateSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({ role: 'user', parts: [{ type: 'text', text: 'prompt' }] }),
+          expect.objectContaining({ role: 'assistant', parts: [{ type: 'text', text: 'answer' }] }),
+        ],
+      }),
+    )
+  })
+
+  it('does not persist an unrelated or incomplete ready state', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [{ id: 'other', role: 'user', parts: [{ type: 'text', text: 'other' }] }]
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    expect(store.activeSession?.messages).toEqual([])
+  })
+
+  it('does not duplicate a tracked exchange on repeated ready status', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const updateSession = vi.spyOn(store, 'updateSession')
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('prompt')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'prompt' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
+
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+
+    expect(updateSession).toHaveBeenCalledTimes(1)
+    expect(store.activeSession?.messages).toHaveLength(2)
+  })
+
+  it('renders delegated specialist data without adding transient state to messages', async () => {
+    await new SessionDatabase().create({
+      id: 'transient-test',
+      title: 'Transient test',
+      messages: [],
+    })
+    const wrapper = mount(ChatPanel)
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'first',
+        event: 'start',
+        model: 'web-model',
+        context_size: 8192,
+      },
+    })
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'first',
+        event: 'text',
+        text: 'live research',
+      },
+    })
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'first',
+        event: 'complete',
+        input_tokens: 5,
+        output_tokens: 2,
+        cache_read_tokens: 1,
+        total_tokens: 7,
+      },
+    })
+    await nextTick()
+
+    expect(wrapper.findAll('[data-specialist="web_search"]')).toHaveLength(0)
+    expect(wrapper.emitted('specialist-panels')).toContainEqual([
+      [
+        {
+          specialist: 'web_search',
+          invocation_id: 'first',
+          status: 'complete',
+          text: 'live research',
+          activities: [],
+          model: 'web-model',
+          context_size: 8192,
+          input_tokens: 5,
+          output_tokens: 2,
+          cache_read_tokens: 1,
+          total_tokens: 7,
+        },
+      ],
+    ])
+    expect(messages.value).not.toContainEqual(expect.objectContaining({ id: 'live research' }))
+    expect(await new SessionDatabase().read('transient-test')).toEqual({
+      id: 'transient-test',
+      title: 'Transient test',
+      messages: [],
+    })
+    wrapper.unmount()
+  })
+
+  it('rejects malformed specialist events without changing the current snapshot', async () => {
+    const wrapper = mount(ChatPanel)
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'valid',
+        event: 'start',
+        model: 'web-model',
+        context_size: 8192,
+      },
+    })
+    await nextTick()
+    const snapshotsBefore = wrapper.emitted('specialist-panels')?.length
+
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'invalid',
+        event: 'start',
+        model: 'web-model',
+      },
+    })
+    await nextTick()
+
+    const snapshots = wrapper.emitted('specialist-panels') ?? []
+    expect(snapshots).toHaveLength(snapshotsBefore ?? 0)
+    expect(snapshots[snapshots.length - 1]?.[0]).toMatchObject([
+      { invocation_id: 'valid', model: 'web-model', context_size: 8192 },
+    ])
+  })
+
+  it('emits cancellation and clears specialist snapshots for stop and session changes', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    const second = store.createSession()
+    store.selectSession(first.id)
+    const wrapper = mount(ChatPanel)
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'custom_tools',
+        invocation_id: 'custom-1',
+        event: 'start',
+        model: 'custom-model',
+        context_size: 4096,
+      },
+    })
+    await nextTick()
+
+    await wrapper.get('textarea').setValue('prompt')
+    status.value = 'streaming'
+    await nextTick()
+    await wrapper.get('[aria-label="Stop generating"]').trigger('click')
+    expect(wrapper.emitted('specialist-panels')).toContainEqual([
+      [
+        {
+          specialist: 'custom_tools',
+          invocation_id: 'custom-1',
+          status: 'cancelled',
+          text: '',
+          activities: [],
+          model: 'custom-model',
+          context_size: 4096,
+          input_tokens: null,
+          output_tokens: null,
+          cache_read_tokens: null,
+          total_tokens: null,
+        },
+      ],
+    ])
+
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'web-1',
+        event: 'start',
+        model: 'web-model',
+        context_size: 8192,
+      },
+    })
+    await nextTick()
+    store.selectSession(second.id)
+    await nextTick()
+
+    const specialistEmits = wrapper.emitted('specialist-panels') ?? []
+    expect(specialistEmits[specialistEmits.length - 1]).toEqual([[]])
+  })
+
+  it('clears the specialist snapshot when unmounted', async () => {
+    const wrapper = mount(ChatPanel)
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_search',
+        invocation_id: 'web-1',
+        event: 'start',
+        model: 'web-model',
+        context_size: 8192,
+      },
+    })
+    await nextTick()
+
+    wrapper.unmount()
+
+    const specialistEmits = wrapper.emitted('specialist-panels') ?? []
+    expect(specialistEmits[specialistEmits.length - 1]).toEqual([[]])
+  })
+
+  it('emits repeated same-specialist invocations as separate transient panels', async () => {
+    const wrapper = mount(ChatPanel)
+    for (const invocation_id of ['first', 'second']) {
+      chatOptions.onData?.({
+        type: 'data-delegated-specialist',
+        data: {
+          specialist: 'web_search',
+          invocation_id,
+          event: 'start',
+          model: 'web-model',
+          context_size: 8192,
+        },
+      })
+      chatOptions.onData?.({
+        type: 'data-delegated-specialist',
+        data: {
+          specialist: 'web_search',
+          invocation_id,
+          event: 'complete',
+          input_tokens: invocation_id === 'first' ? 2 : 7,
+          output_tokens: 1,
+          cache_read_tokens: 0,
+          total_tokens: invocation_id === 'first' ? 3 : 8,
+        },
+      })
+    }
+    await nextTick()
+
+    const snapshots = wrapper.emitted('specialist-panels') ?? []
+    expect(snapshots[snapshots.length - 1]?.[0]).toMatchObject([
+      { invocation_id: 'first', input_tokens: 2, total_tokens: 3 },
+      { invocation_id: 'second', input_tokens: 7, total_tokens: 8 },
+    ])
+    expect(messages.value).toEqual([])
+  })
+})

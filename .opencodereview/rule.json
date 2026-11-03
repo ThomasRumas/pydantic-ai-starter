@@ -1,0 +1,84 @@
+{
+  "rules": [
+    {
+      "path": "frontend/**/*.vue",
+      "rule": "[vuejs-best-practices] Component or view. Rules are framework-neutral; Vue APIs are examples.\n- A component has one meaningful visual, interaction, or business responsibility and an intentional public interface (props, events, slots). Flag components accumulating unrelated data access, workflows, notifications, modal management, or layout concerns.\n- UI (presentational) components MUST NOT contain business workflows, business data access, or domain orchestration.\n- Keep loading, selection, and interaction state in the component or its narrowest owner; delegate business and data operations to a service.\n- Flag wrappers that only rename or forward an existing design-system component; prefer the project's design system.\n- Route guards and hidden controls are not authorization for protected data or operations.\n- Browser code MUST NOT contain server credentials or private infrastructure details.\nSources: engineering-rules/components-management/README.md, architecture/001-client-server-responsibility-boundary.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "frontend/**/router/**/*.{ts,js}",
+      "rule": "[vuejs-best-practices] Client router.\n- The client router owns SPA navigation; routed pages are declared here and rendered through the application shell's router outlet.\n- Route guards improve navigation only; they MUST NOT be treated as authorization for protected data or operations.\n- Do not import server implementation details, credentials, or backend infrastructure configuration.\nSources: architecture/003-spa-routing-and-runtime-integration.md, architecture/001-client-server-responsibility-boundary.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{frontend/**/stores/**/*.{ts,js},frontend/**/*.store.{ts,js}}",
+      "rule": "[vuejs-best-practices] Shared store (Pinia as example).\n- Use a store only for state shared by independent parts of the application; flag stores created only because data comes from an API or a view has many fields.\n- Store creation initializes defaults and MUST NOT fetch application data automatically; load when a consumer needs it unless a prefetch is documented.\n- When loaded-vs-empty matters, distinguish not-yet-loaded (`null`) from successfully empty (`[]`).\n- Default loads avoid duplicate calls for loaded data and coordinate concurrent calls; clear the in-flight promise on settlement and leave failed loads retryable.\n- The store owns state, lifecycle, and request coordination; API calls, mapping, and business operations belong in a service.\nSources: engineering-rules/reactivity-management/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "frontend/**/composables/**/*.{ts,js}",
+      "rule": "[vuejs-best-practices] Composable (reusable reactive behavior).\n- Create one only for reusable reactive or lifecycle-bound behavior; flag extraction of a few trivial lines or a renamed stateless helper.\n- Keep state inside the function; module-level reactive state is an implicit global store.\n- Read changing inputs in a tracked reactive context and handle in-flight and stale async results.\n- Clean up timers, listeners, subscriptions, observers, and polling when the owner's lifecycle ends; start no effects at module import.\n- Business rules, API calls, API/model mapping, and substantial framework-independent transformations belong in a service, not a composable.\n- Use a focused name following the framework convention (`useXxx` in Vue); flag generic names such as `useUtils`, `useData`, or `useEverything`.\nSources: engineering-rules/composable-management/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{frontend/**/*.service.{ts,js},frontend/**/services/**/*.{ts,js}}",
+      "rule": "[vuejs-best-practices] Frontend service (business and data operations).\n- Services MUST be independent of framework-owned UI state, component lifecycle, DOM, and presentation decisions; flag reactive refs, loading flags, or lifecycle hooks in a service. Accept explicit inputs and return data or meaningful errors.\n- Use typed models for meaningful operations and map between API and frontend models instead of leaking persistence-shaped data.\n- Use the project's client integration boundary. Browser code MUST NOT contain server credentials or private infrastructure details.\n- Do not duplicate shared business rules or aggregation owned by the business API.\n- Organize by business domain; flag generic `common`, `utility`, `helper`, `data`, or `api` services collecting unrelated operations.\nSources: engineering-rules/services-management/README.md, architecture/001-client-server-responsibility-boundary.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "frontend/**/*.{ts,js}",
+      "rule": "[vuejs-best-practices] Frontend source defaults.\n- Keep rendering, interaction, and browser-owned state in the frontend; shared business rules and persistent data stay with their owning API.\n- Create components, shared state, composables, or services only around meaningful responsibilities with clear ownership.\n- Keep state with its narrowest owner.\n- Browser code MUST NOT contain server credentials or private infrastructure details.\nSources: README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/routes/**/*.py",
+      "rule": "[fastapi-best-practices] FastAPI routes and path operation functions.\n- Path operation functions MUST stay thin: validate input, call one use case, map the output or error. Flag inline business policy, configuration resolution, provider or persistence calls, and raw provider/SDK payload returns.\n- Route collaborators MUST come from the dependency container (`Annotated` aliases wired in `create_app`/`bootstrap.py`); flag route modules importing infrastructure concretes or constructing adapters inline.\n- Routers MUST be created through the version/tag factory (`create_api_router`) and mounted with explicit `prefix=` and `tags=`; flag bare `APIRouter()` construction or route declarations directly on the app object.\n- A response payload uses ONE mechanism — return-type annotation OR `response_model=`, never both; flag `dict`/`Any` returns outside documented streaming routes.\n- Streaming endpoints go through the SDK adapter's encoder (`EventStreamResponse`) with `status_code=200` and declared error parts; flag hand-built stream chunks.\n- Domain failures are raised as domain error types and translated once in this layer; routes declare the matching error model on each failure path.\nSources: engineering-rules/http-api/README.md, architecture/001-backend-layer-structure.md, engineering-rules/streaming/README.md, engineering-rules/error-handling/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/streaming/**/*.py",
+      "rule": "[fastapi-best-practices] Streaming adapter (SDK data-stream protocol seam).\n- SDK data-stream framing goes through the installed adapter's encoder; hand-formatted chunks, concatenated dict literals, or manual `[DONE]` markers are prohibited.\n- The adapter stays a thin protocol seam: no reusable application logic, and framework/SDK objects never cross into application or domain APIs.\n- `EventStreamResponse` and the declared error part own the HTTP surface; flag `StreamingResponse(media_type=...)` built in a route.\n- Secret-bearing model fields stay `repr=False` or `SecretStr`; flag credential-named fields without protection.\nSources: engineering-rules/streaming/README.md, engineering-rules/security/README.md, architecture/001-backend-layer-structure.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/schemas.py",
+      "rule": "[fastapi-best-practices] HTTP boundary models (request and response schemas).\n- One boundary model per payload with explicit `Annotated` constraint types; flag bare `dict`, `Any`, or unvalidated JSON in signatures when a model exists.\n- Boundary models MUST NOT double as domain/application models; map explicitly (`to_domain()` or a `model_validator`) to internal types.\n- A request model returns its converted model instead of re-reading its own validated attributes; flag second parsing layers.\n- Secret-bearing fields are `repr=False` or `SecretStr`; secrets never appear in logs or error payloads.\n- Raw SDK chunk dict types stay in the streaming package only.\nSources: engineering-rules/validation-boundaries/README.md, engineering-rules/security/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/dependencies.py",
+      "rule": "[fastapi-best-practices] Dependency wiring (`Annotated` aliases and container reads).\n- Dependencies are `Annotated` aliases over named reusable functions; flag lambdas or inline `Depends(...)` call expressions in route signatures.\n- Framework boundary functions read ports from `request.app.state`; flag direct infrastructure concrete construction or scattered settings resolution inside dependency functions.\n- A dependency that injects another takes plain parameters, not `Depends()` on its own sub-dependencies.\n- No per-call settings resolution: configuration is resolved once and injected.\nSources: engineering-rules/http-api/README.md, engineering-rules/configuration-lifecycle/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/presentation/http/app.py",
+      "rule": "[fastapi-best-practices] App factory (`create_app`, middleware, exception handlers, lifecycle).\n- `create_app` is the FastAPI app factory: it accepts injected ports and settings and mounts routers via `include_router` with prefix and tags; it contains no route handlers itself.\n- CORS middleware and settings reads stay here for framework settings (CORS origins, OTEL) with documented defaults; flag any other environment read in this module.\n- Long-lived resources connect and close through FastAPI lifespan (or documented startup/shutdown registration); flag `@app.on_event` and clients opened at import time.\n- `RequestValidationError` and domain error handlers are registered here, each translating once to its declared structured payload with `status_code` and error model.\nSources: engineering-rules/configuration-lifecycle/README.md, engineering-rules/error-handling/README.md, architecture/001-backend-layer-structure.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/bootstrap.py",
+      "rule": "[fastapi-best-practices] Bootstrap composition root (concrete wiring and startup).\n- `bootstrap.py` is the composition root and the only module that knows concrete implementations; it reads settings in one pass (TOML + environment overrides) and wires ports into `app.state`.\n- Flag any other module importing infrastructure concretes directly, and any concrete built outside `bootstrap.py` or tests.\n- No route handlers, no per-request settings resolution, no clients opened at import time; connect/close happens in lifespan.\n- Startup side effects (logging provider setup, runtime state sync) run once here, before app creation; a plain startup log line is the sole allowed `print`.\nSources: architecture/001-backend-layer-structure.md, engineering-rules/configuration-lifecycle/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "{**/domain/**/*.py,**/application/**/*.py}",
+      "rule": "[fastapi-best-practices] Domain and application layers (use cases, ports, domain rules).\n- Neither layer MAY import FastAPI, Starlette, HTTPX, Pydantic, or the agent SDK; domain imports only the standard library and sibling domain modules; application imports its own ports too.\n- Use cases express validate -> one orchestration -> map result; flag provider queries, fallback decisions, and configuration resolution inline.\n- Failures raise domain error types (or typed errors returned as data by ports); flag `HTTPException` and status-code construction.\n- No framework or SDK objects in signatures or return values of this layer; boundary mapping happens in presentation.\n- Every new use case gets at least one contract/unit test driving it with fakes/monkeypatches, no network.\nSources: architecture/001-backend-layer-structure.md, engineering-rules/error-handling/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/infrastructure/**/*.py",
+      "rule": "[fastapi-best-practices] Infrastructure adapters (config loading, HTTPX catalogs, SDK builders).\n- Infrastructure imports the standard library, its own libraries, and application/domain ports only; it MAY NOT import presentation.\n- Concrete adapters (HTTPX catalogs, TOML loaders, agent builders) are instantiated in `bootstrap.py` only; flag module-import-time client creation.\n- Settings load in one explicit pass through the loader; flag scattered `os.getenv` in infrastructure modules.\n- Long-lived clients (HTTPX, gateway) are closed via lifespan; flag clients opened and abandoned per request.\n- Secrets from configuration are never logged or embedded in error payloads.\nSources: architecture/001-backend-layer-structure.md, engineering-rules/configuration-lifecycle/README.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/tests/**/*.py",
+      "rule": "[fastapi-best-practices] Backend tests (contract tests, seams, hypothesis, gates).\n- Tests drive production entry points: `TestClient` around `create_app` with injected fakes; flag hand-built routers, framework internals asserted directly (route registries, OpenAPI), and live network/model calls.\n- Mock at the seam the code already owns (monkeypatch adapter methods like `DelegationVercelAIAdapter.dispatch_request` with `AsyncMock`); flag patching internals behind seams.\n- Hypothesis is required for behaviours touching untrusted input (id patterns, chat parsing, streaming chunk mapping, boundary mapping); one hard-coded case is not a substitute.\n- Assert resulting behaviour and response shape, not mock call bookkeeping.\n- Gates: `uv run ty check .`, `uv run ruff check .`, `uv run pytest` — same commands as CI, run from the repo root.\n- Keep tests at `backend/tests/contract/...` mirroring behaviour names; flag `skip = True` without a reason comment.\nSources: engineering-rules/testing-strategy/README.md, architecture/001-backend-layer-structure.md",
+      "merge_system_rule": true
+    },
+    {
+      "path": "**/*.py",
+      "rule": "[fastapi-best-practices] Backend Python defaults (layers, settings, logging, secrets, packages).\n- The dependency rule holds: presentation -> application -> domain; infrastructure -> application -> domain; only `bootstrap.py` imports concretes.\n- Settings come from the single configuration path resolved at startup and reach layers via ports/dependencies; flag scattered `os.getenv` in `src/`.\n- `logging.getLogger(__name__)` is the logger source; no `print` in `src/` (exception: `bootstrap.py` startup line); log lines keep a stable `key=value` shape.\n- Secrets stay out of plain model fields: any secret-bearing field carries `repr=False` (or `SecretStr`) and never enters logs.\n- New packages exist only as code moves into them; flag empty directory scaffolding and compatibility wrappers kept \"for later\".\n- `pyproject.toml` stays the single source of tool configuration (`ty`, `ruff`, `pytest`); flag per-tool config files unless a tool requires them.\nSources: README.md, architecture/001-backend-layer-structure.md",
+      "merge_system_rule": true
+    }
+  ]
+}

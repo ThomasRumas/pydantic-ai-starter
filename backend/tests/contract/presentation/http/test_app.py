@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI
+from src.domain.agents import AgentConfiguration, AgentSettings
+from src.domain.model_info import ModelMetadata
+from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
+from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
+from src.presentation.http.app import DEFAULT_CORS_ORIGINS, cors_origins, create_app
+from starlette.testclient import TestClient
+
+
+def _app():
+    settings = AgentSettings("key", "https://api.example/v1", "model")
+
+    class Catalog:
+        async def find(self, settings: AgentSettings):
+            return ModelMetadata(settings.model)
+
+    def builder(settings: AgentSettings, **kwargs: Any) -> object:
+        return object()
+
+    return create_app(
+        configuration_source=lambda: AgentConfiguration(settings),
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=Catalog(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+
+
+def test_app_exposes_public_routes() -> None:
+    app = _app()
+    paths = app.openapi()["paths"]
+    assert {"/agents", "/chat", "/model-info"} <= paths.keys()
+    assert "get" in paths["/agents"]
+    assert "post" in paths["/chat"]
+    assert "get" in paths["/model-info"]
+
+
+def test_app_is_fastapi() -> None:
+    assert isinstance(_app(), FastAPI)
+
+
+def test_agents_returns_stable_names() -> None:
+    with TestClient(_app()) as client:
+        response = client.get("/agents")
+    assert response.status_code == 200
+    assert response.json() == {"agents": ["orchestrator", "web_search", "custom_tools"]}
+
+
+def test_agents_rejects_non_get_methods() -> None:
+    with TestClient(_app()) as client:
+        response = client.post("/agents")
+    assert response.status_code == 405
+
+
+def test_cors_defaults_to_local_origins() -> None:
+    assert cors_origins(None) == list(DEFAULT_CORS_ORIGINS)
+
+
+def test_cors_ignores_malformed_origins() -> None:
+    assert cors_origins("https://valid.example,not-an-origin,https://has/path") == [
+        "https://valid.example"
+    ]
+
+
+def test_cors_allows_configured_origin(monkeypatch) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", "https://frontend.example")
+    with TestClient(_app()) as client:
+        response = client.options(
+            "/agents",
+            headers={
+                "Origin": "https://frontend.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://frontend.example"

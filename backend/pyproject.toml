@@ -1,0 +1,137 @@
+[project]
+name = "pydantic-ai-starter"
+version = "0.1.0"
+description = "Simple Pydantic AI starter project with a Textual UI to create and run agents."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi[standard]>=0.141.1",
+    "pydantic>=2.13.4",
+    "pydantic-ai-harness>=0.21.0",
+    "pydantic-ai[duckduckgo,web-fetch]>=2.31.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.165.9",
+    "pytest>=9.1.1",
+    "ruff>=0.16.3",
+    "ty>=0.0.72",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+# Explicitly define what Ruff should consider source code.
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    # ─────────────────────────────────────────────
+    # Core correctness
+    # ─────────────────────────────────────────────
+    "E",        # pycodestyle
+    "F",        # Pyflakes
+
+    # ─────────────────────────────────────────────
+    # Bug prevention
+    # ─────────────────────────────────────────────
+    "B",        # flake8-bugbear
+    "A",        # flake8-builtins
+    "PIE",      # flake8-pie
+    "RET",      # flake8-return
+    "SIM",      # flake8-simplify
+    "C4",       # flake8-comprehensions
+
+    # ─────────────────────────────────────────────
+    # Imports
+    # ─────────────────────────────────────────────
+    "I",        # isort
+
+    # ─────────────────────────────────────────────
+    # Modern Python
+    # ─────────────────────────────────────────────
+    "UP",       # pyupgrade
+
+    # ─────────────────────────────────────────────
+    # Naming
+    # ─────────────────────────────────────────────
+    "N",        # pep8-naming
+
+    # ─────────────────────────────────────────────
+    # Type annotations
+    # ─────────────────────────────────────────────
+    "ANN",      # flake8-annotations
+
+    # ─────────────────────────────────────────────
+    # Security
+    # ─────────────────────────────────────────────
+    "S",        # flake8-bandit
+
+    # ─────────────────────────────────────────────
+    # Datetime
+    # ─────────────────────────────────────────────
+    "DTZ",      # flake8-datetimez
+
+    # ─────────────────────────────────────────────
+    # Ruff-specific
+    # ─────────────────────────────────────────────
+    "RUF",
+]
+
+ignore = [
+    # Formatter is responsible for line length.
+    "E501",
+
+    # ─────────────────────────────────────────────
+    # Function argument annotations
+    # ─────────────────────────────────────────────
+
+    # FastAPI / decorators / dependency injection can
+    # make these rules noisy in some cases.
+    "ANN001",   # missing type annotation for function argument
+    "ANN002",   # missing type annotation for *args
+    "ANN003",   # missing type annotation for **kwargs
+
+    # __init__ doesn't need a return annotation.
+    "ANN204",
+
+    # ─────────────────────────────────────────────
+    # Docstrings
+    # ─────────────────────────────────────────────
+
+    # Don't require docstrings everywhere.
+    "D",
+
+    # ─────────────────────────────────────────────
+    # Compatibility / style
+    # ─────────────────────────────────────────────
+
+    # Allow implicit string concatenation where useful.
+    "ISC001",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests are allowed to use assert and don't need exhaustive annotations.
+"tests/**/*.py" = [
+    "S101",
+    "ANN",
+]
+
+# __init__.py often intentionally exposes symbols.
+"**/__init__.py" = [
+    "F401",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+skip-magic-trailing-comma = false
+
+# Format code examples in docstrings when possible.
+docstring-code-format = true
