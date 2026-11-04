@@ -18,6 +18,7 @@ from src.domain.errors import (
     UnknownAgentError,
 )
 from src.infrastructure.config.settings import get_settings
+from src.presentation.http.api.routers import create_api_router
 from src.presentation.http.errors import (
     handle_config_error,
     handle_model_catalog_error,
@@ -25,7 +26,6 @@ from src.presentation.http.errors import (
     handle_request_validation_error,
     handle_unknown_agent_error,
 )
-from src.presentation.http.routes import agents, chat, model_info
 
 
 def create_app(
@@ -56,7 +56,5 @@ def create_app(
         (ConfigError, handle_config_error),
     ):
         app.exception_handler(error_type)(handler)
-    app.include_router(agents.router)
-    app.include_router(chat.router)
-    app.include_router(model_info.router)
+    app.include_router(create_api_router(), prefix="/api", tags=["api"])
     return app

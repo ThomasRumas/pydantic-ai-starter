@@ -97,7 +97,7 @@ def test_every_domain_error_is_handled_exactly_once() -> None:
 def test_domain_error_maps_to_its_declared_status(error_type: type[DomainError]) -> None:
     app = _app(configuration_failure=error_type("provider down"))
     with TestClient(app) as client:
-        response = client.get("/model-info")
+        response = client.get("/api/model-info")
     assert response.status_code == EXPECTED[error_type][0]
     assert response.json() == _body(error_type, "provider down")
 
@@ -105,7 +105,7 @@ def test_domain_error_maps_to_its_declared_status(error_type: type[DomainError])
 def test_catalog_failure_is_503_payload_not_a_bare_500() -> None:
     app = _app(catalog_failure=ModelCatalogError("provider is offline"))
     with TestClient(app) as client:
-        response = client.get("/model-info")
+        response = client.get("/api/model-info")
     assert response.status_code == 503
     payload = ErrorPayload.model_validate(response.json())
     assert payload.status == 503
@@ -115,7 +115,7 @@ def test_catalog_failure_is_503_payload_not_a_bare_500() -> None:
 def test_model_not_found_precedes_catalog_error() -> None:
     app = _app(catalog_failure=ModelNotFoundError("model 'x' absent"))
     with TestClient(app) as client:
-        response = client.get("/model-info")
+        response = client.get("/api/model-info")
     assert response.status_code == 404
     assert response.json() == _body(ModelNotFoundError, "model 'x' absent")
 
@@ -134,7 +134,7 @@ def test_validation_failure_is_422_and_not_500() -> None:
 def test_untrusted_catalog_message_never_leaks_past_detail(message: str) -> None:
     app = _app(catalog_failure=ModelCatalogError(message))
     with TestClient(app) as client:
-        response = client.get("/model-info")
+        response = client.get("/api/model-info")
     assert response.status_code == 503
     assert response.json() == _body(ModelCatalogError, message)
 
@@ -143,7 +143,7 @@ def test_untrusted_catalog_message_never_leaks_past_detail(message: str) -> None
 def test_untrusted_unknown_agent_message_stays_in_payload(message: str) -> None:
     app = _app(configuration_failure=UnknownAgentError(message))
     with TestClient(app) as client:
-        response = client.get("/model-info")
+        response = client.get("/api/model-info")
     assert response.status_code == 400
     assert response.json() == _body(UnknownAgentError, message)
 

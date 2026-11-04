@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI
+from hypothesis import given
+from hypothesis import strategies as st
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
@@ -31,13 +33,24 @@ def _app():
     )
 
 
+EXPECTED_PATHS = {"/api/agents", "/api/chat", "/api/model-info"}
+
+
 def test_app_exposes_public_routes() -> None:
-    app = _app()
-    paths = app.openapi()["paths"]
-    assert {"/agents", "/chat", "/model-info"} <= paths.keys()
-    assert "get" in paths["/agents"]
-    assert "post" in paths["/chat"]
-    assert "get" in paths["/model-info"]
+    paths = _app().openapi()["paths"]
+    assert set(paths) == EXPECTED_PATHS
+    assert "get" in paths["/api/agents"]
+    assert "post" in paths["/api/chat"]
+    assert "get" in paths["/api/model-info"]
+
+
+@given(
+    prefix=st.sampled_from(["", "/api", "/api/api", "/api//api"]),
+    resource=st.sampled_from(("/agents", "/chat", "/model-info")),
+)
+def test_openapi_mounts_paths_exactly_once(prefix: str, resource: str) -> None:
+    path = f"{prefix}{resource}"
+    assert (path in _app().openapi()["paths"]) == (path in EXPECTED_PATHS)
 
 
 def test_app_is_fastapi() -> None:
@@ -46,14 +59,14 @@ def test_app_is_fastapi() -> None:
 
 def test_agents_returns_stable_names() -> None:
     with TestClient(_app()) as client:
-        response = client.get("/agents")
+        response = client.get("/api/agents")
     assert response.status_code == 200
     assert response.json() == {"agents": ["orchestrator", "web_search", "custom_tools"]}
 
 
 def test_agents_rejects_non_get_methods() -> None:
     with TestClient(_app()) as client:
-        response = client.post("/agents")
+        response = client.post("/api/agents")
     assert response.status_code == 405
 
 
@@ -81,7 +94,7 @@ def test_cors_allows_configured_origin(monkeypatch) -> None:
     try:
         with TestClient(_app()) as client:
             response = client.options(
-                "/agents",
+                "/api/agents",
                 headers={
                     "Origin": "https://frontend.example",
                     "Access-Control-Request-Method": "GET",

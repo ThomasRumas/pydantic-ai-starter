@@ -27,6 +27,6 @@ def test_model_info_returns_detected_metadata() -> None:
     from starlette.testclient import TestClient
 
     with TestClient(_app(Catalog())) as client:
-        response = client.get("/model-info")
+        response = client.get("/api/model-info")
     assert response.status_code == 200
     assert response.json() == {"name": "detected-model", "context_size": 131072}
