@@ -2,6 +2,44 @@
 
 - Create a Pydantic AI agent starter with observability and a stunning TUI based on Textual
 
+## Mandatory Subagent Session Recovery
+
+Prevent context poisoning caused by malformed tool calls or failed tool execution. Whenever you detect that a delegated subagent has produced a malformed tool call, including but not limited to:
+- Raw XML or pseudo-tool calls in assistant text, such as `<tool_call>`, `<function=...>`, or `<parameter=...>`, instead of a native tool invocation.
+- An invalid, undeclared, or incorrectly formatted tool name.
+- A tool call rejected or malformed by Strata/OpenCode.
+- A repeated tool call that fails because the previous call was not properly executed.
+- A tool execution failure followed by an attempt to repeat the same malformed call.
+
+You MUST apply the following recovery procedure:
+1. Immediately consider the affected child session contaminated.
+2. Stop using that child session. Do not ask the subagent to repair its own conversation.
+3. Do not resume, continue, or reuse the failed subagent's `sessionID`.
+4. Start a completely new child session using the same agent type and the original task.
+5. Explicitly omit the `sessionID` parameter from the new subagent invocation. Never pass the previous session ID, even if it is available in the execution result.
+6. Reconstruct the new prompt using only:
+   - The original task and confirmed requirements.
+   - Relevant project context and necessary file paths.
+   - A short description of the previous failure, if useful.
+   - A concise summary of any verified work already completed.
+7. Never copy the failed conversation's full history into the new session.
+8. Verify the new session's result independently before accepting it.
+
+### Retry Limits
+
+- Allow a maximum of 2 fresh-session retries after the initial failed attempt.
+- Each retry MUST create a new session without the previous `sessionID`.
+- If a fresh session also produces malformed tool calls, discard it and create another fresh session, subject to the retry limit.
+- Never enter an unlimited retry loop.
+- After exhausting the retries, stop delegation for that task and report `NEEDS_ATTENTION` to the user, including the failure reason.
+
+### Important Distinction
+
+A normal task failure is not automatically a malformed-tool-call failure.
+Apply this recovery procedure specifically when tool calling is malformed, rejected, or demonstrably broken.
+For ordinary implementation errors, missing requirements, test failures, or legitimate tool results, follow the normal workflow and do not unnecessarily discard the session.
+This rule has priority over any instruction to resume or continue a failed child session.
+
 ## Backend
 
 ### Guardtrails
