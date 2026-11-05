@@ -2,45 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol, cast
-
-from pydantic_ai import Agent
-from pydantic_ai.capabilities import Hooks
-from pydantic_ai.ui.vercel_ai.response_types import BaseChunk, DataChunk
 
 from src.application.configuration import ConfigurationResolver
+from src.application.ports import AgentBuilder, RunObserver, RunObserverFactory, SessionMetricsStore
 from src.domain.agents import AgentConfiguration, AgentRole, AgentSettings
 from src.domain.delegation import DelegationEvent
-from src.domain.metrics import SessionMetrics
-
-
-class SessionMetricsStore(Protocol):
-    def get_or_create(self, session_id: str) -> SessionMetrics: ...
-
-
-class RunTracker(Protocol):
-    session: SessionMetrics
-
-    def build_hooks(self) -> Hooks: ...
-
-
-class AgentBuilder(Protocol):
-    def __call__(
-        self,
-        settings: AgentSettings,
-        *,
-        web_search_settings: AgentSettings,
-        custom_tools_settings: AgentSettings,
-        tracker: RunTracker | None = None,
-        context_window: int | None = None,
-        specialist_event_sink: Callable[[DelegationEvent], Awaitable[None]] | None = None,
-    ) -> object: ...
-
-
-class RunTrackerFactory(Protocol):
-    def __call__(self, session: SessionMetrics) -> RunTracker: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,14 +36,14 @@ class PrepareChatAgent:
     configuration: AgentConfiguration
     session_store: SessionMetricsStore
     agent_builder: AgentBuilder
-    tracker_factory: RunTrackerFactory
+    tracker_factory: RunObserverFactory
 
     def execute(
         self,
         session_id: str | None,
         *,
         specialist_event_sink: Callable[[DelegationEvent], Awaitable[None]],
-    ) -> tuple[Agent[object, str], Callable[[object], AsyncIterator[BaseChunk]] | None]:
+    ) -> tuple[object, RunObserver | None]:
         plan = PrepareChat(self.configuration).execute()
         tracker = (
             self.tracker_factory(self.session_store.get_or_create(session_id))
@@ -83,8 +51,7 @@ class PrepareChatAgent:
             else None
         )
         if tracker is not None:
-            agent = cast(
-                Agent[object, str],
+            return (
                 self.agent_builder(
                     plan.orchestrator,
                     web_search_settings=plan.web_search,
@@ -93,31 +60,14 @@ class PrepareChatAgent:
                     tracker=tracker,
                     context_window=plan.orchestrator.context_window,
                 ),
+                tracker,
             )
-            return agent, _session_metrics_chunk(tracker)
-        agent = cast(
-            Agent[object, str],
+        return (
             self.agent_builder(
                 plan.orchestrator,
                 web_search_settings=plan.web_search,
                 custom_tools_settings=plan.custom_tools,
                 specialist_event_sink=specialist_event_sink,
             ),
+            None,
         )
-        return agent, None
-
-
-def _session_metrics_chunk(tracker: RunTracker) -> Callable[[object], AsyncIterator[BaseChunk]]:
-    async def emit(_result: object) -> AsyncIterator[BaseChunk]:
-        session = tracker.session
-        yield DataChunk(
-            type="data-session-metrics",
-            data={
-                "input_tokens": session.input_tokens,
-                "output_tokens": session.output_tokens,
-                "cache_read_tokens": session.cached_tokens,
-                "total_tokens": session.total_tokens,
-            },
-        )
-
-    return emit

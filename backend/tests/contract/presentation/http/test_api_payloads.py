@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from hypothesis import given
 from hypothesis import strategies as st
-from src.application.model_info import ModelCatalog
+from src.application.ports import ModelCatalog
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker

@@ -1,14 +1,16 @@
-import asyncio
-
 from src.application.chat import PrepareChat, PrepareChatAgent
+from src.application.ports import RunObserver
 from src.domain.agents import (
     AgentConfiguration,
     AgentRole,
     AgentSettings,
     AgentSettingsOverride,
 )
+from src.domain.run import RunOutcome
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
+
+SESSION_ID = "019ba8f9-7c1e-4f6a-9d0e-55f9d9b0f4c2"
 
 
 def test_prepare_chat_resolves_all_agent_roles() -> None:
@@ -21,7 +23,7 @@ def test_prepare_chat_resolves_all_agent_roles() -> None:
     assert plan.custom_tools == defaults
 
 
-def _prepare_agent(with_session: bool) -> tuple[object, list[dict], object | None]:
+def _prepare_agent(with_session: bool, store: InMemorySessionMetricsStore) -> tuple[object, list[dict], RunObserver | None]:
     settings = AgentSettings("key", "https://api.example/v1", "default", 64_000)
     calls: list[dict] = []
 
@@ -32,42 +34,44 @@ def _prepare_agent(with_session: bool) -> tuple[object, list[dict], object | Non
     async def sink(_event) -> None:
         return None
 
-    agent, on_complete = PrepareChatAgent(
+    agent, observer = PrepareChatAgent(
         AgentConfiguration(settings),
-        session_store=InMemorySessionMetricsStore(),
+        session_store=store,
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
     ).execute(
-        "019ba8f9-7c1e-4f6a-9d0e-55f9d9b0f4c2" if with_session else None,
+        SESSION_ID if with_session else None,
         specialist_event_sink=sink,
     )
-    return agent, calls, on_complete
+    return agent, calls, observer
 
 
-def test_prepare_chat_agent_omits_tracker_without_session_id() -> None:
-    _agent, calls, on_complete = _prepare_agent(with_session=False)
+def test_prepare_chat_agent_omits_observer_without_session_id() -> None:
+    _agent, calls, observer = _prepare_agent(with_session=False, store=InMemorySessionMetricsStore())
     assert len(calls) == 1
     assert "tracker" not in calls[0]
     assert "context_window" not in calls[0]
-    assert on_complete is None
+    assert observer is None
 
 
-def test_prepare_chat_agent_wires_tracker_and_metrics_with_session_id() -> None:
-    _agent, calls, on_complete = _prepare_agent(with_session=True)
+def test_prepare_chat_agent_returns_the_framework_neutral_observer() -> None:
+    _agent, calls, observer = _prepare_agent(with_session=True, store=InMemorySessionMetricsStore())
     assert len(calls) == 1
     assert calls[0]["settings"].model == "default"
-    assert "tracker" in calls[0]
+    assert calls[0]["tracker"] is observer
     assert calls[0]["context_window"] == 64_000
-    assert on_complete is not None
+    assert observer is not None
 
-    async def _drain(callback) -> list:
-        return [chunk async for chunk in callback(None)]
+    outcome = observer.observe()
+    assert isinstance(outcome, RunOutcome)
+    assert outcome.session.total_tokens == 0
 
-    chunks = asyncio.run(_drain(on_complete))
-    assert [chunk.type for chunk in chunks] == ["data-session-metrics"]
-    assert set(chunks[0].data) == {
-        "input_tokens",
-        "output_tokens",
-        "cache_read_tokens",
-        "total_tokens",
-    }
+
+def test_prepare_chat_agent_observer_shares_the_stored_session_metrics() -> None:
+    store = InMemorySessionMetricsStore()
+    _agent, _calls, observer = _prepare_agent(with_session=True, store=store)
+    assert observer is not None
+    observed = observer.observe().session
+    assert observed is store.get_or_create(SESSION_ID)
+    observed.input_tokens += 7  # counters mutate while the run is streaming
+    assert observer.observe().session.input_tokens == 7

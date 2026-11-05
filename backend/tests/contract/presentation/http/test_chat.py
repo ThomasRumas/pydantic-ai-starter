@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.responses import PlainTextResponse
+from pydantic_ai import Agent
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
@@ -71,3 +73,55 @@ def test_chat_metrics_callback_only_with_session_id(monkeypatch, with_session: b
     kwargs = dispatch.call_args.kwargs
     assert kwargs["sdk_version"] == 6
     assert (kwargs["on_complete"] is not None) is with_session
+
+
+RUN_INPUT = json.dumps(
+    {
+        "trigger": "submit-message",
+        "id": "conversation-1",
+        "messages": [{"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}],
+    }
+).encode()
+SESSION_ID = "019ba8f9-7c1e-4f6a-9d0e-55f9d9b0f4c2"
+
+
+@pytest.mark.parametrize("with_session", [False, True], ids=["no-session", "session"])
+def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None:
+    """Drive the real SDK adapter so the frame's bytes are the SDK encoder's own output."""
+    settings = AgentSettings("key", "https://provider.example/v1", "model")
+    store = InMemorySessionMetricsStore()
+
+    class Catalog:
+        async def find(self, settings: AgentSettings) -> ModelMetadata:
+            return ModelMetadata("model")
+
+    def builder(settings: AgentSettings, **kwargs):
+        tracker = kwargs.get("tracker")
+        capabilities = [tracker.build_hooks()] if tracker is not None else []
+        return Agent("test", name="orchestrator_agent", instructions="hi", capabilities=capabilities)
+
+    app = create_app(
+        configuration_source=lambda: AgentConfiguration(settings),
+        session_store=store,
+        model_catalog=Catalog(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+    headers = {"x-session-id": SESSION_ID} if with_session else {}
+    with TestClient(app) as client:
+        response = client.post("/api/chat", content=RUN_INPUT, headers=headers)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.text.rstrip("\n").endswith("data: [DONE]")
+    payloads = [json.loads(frame.removeprefix("data: ")) for frame in response.text.split("\n\n") if frame.startswith("data: {")]
+    metrics = [payload for payload in payloads if payload["type"] == "data-session-metrics"]
+    assert len(metrics) == int(with_session)
+    if with_session:
+        session = store.get_or_create(SESSION_ID)
+        assert metrics[0]["data"] == {
+            "input_tokens": session.input_tokens,
+            "output_tokens": session.output_tokens,
+            "cache_read_tokens": session.cached_tokens,
+            "total_tokens": session.total_tokens,
+        }

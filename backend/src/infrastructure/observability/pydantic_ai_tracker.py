@@ -24,6 +24,7 @@ from src.domain.metrics import (
     SessionMetrics,
     ToolCallMetrics,
 )
+from src.domain.run import RunOutcome
 
 
 @dataclass(slots=True)
@@ -64,6 +65,10 @@ class RunTracker:
     def reset_session(self) -> None:
         self.current = None
         self.session = SessionMetrics()
+
+    def observe(self) -> RunOutcome:
+        """Report the session this tracker observed, framework-free."""
+        return RunOutcome(self.session)
 
     def _record_session(self, metrics: RunMetrics) -> None:
         self.session.add(metrics)

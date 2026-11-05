@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterable, Awaitable, Callable
-from typing import Protocol, cast
+from typing import cast
 
+from src.application.ports import ParentContext, Specialist, UsageOperations, UsageValues
 from src.domain.agents import AgentRole, AgentSettings
 from src.domain.delegation import DelegationEvent, DelegationEventKind
 
@@ -12,35 +13,6 @@ EventSink = Callable[[DelegationEvent], Awaitable[None]]
 EventMapper = Callable[[AgentRole, str, object], DelegationEvent | None]
 InvocationIdFactory = Callable[[], str]
 CancellationPredicate = Callable[[BaseException], bool]
-
-
-class UsageValues(Protocol):
-    input_tokens: int
-    output_tokens: int
-    cache_read_tokens: int
-    total_tokens: int
-
-
-class UsageOperations(Protocol):
-    def incr(self, other: object) -> None: ...
-
-
-class ParentContext(Protocol):
-    usage: object
-
-
-class SpecialistResult(Protocol):
-    output: str
-
-
-class Specialist(Protocol):
-    async def run(
-        self,
-        prompt: str,
-        *,
-        usage: object,
-        event_stream_handler: Callable[..., Awaitable[None]] | None = None,
-    ) -> SpecialistResult: ...
 
 
 async def delegate_to_specialist(

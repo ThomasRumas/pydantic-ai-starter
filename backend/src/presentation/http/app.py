@@ -8,8 +8,12 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.application.chat import AgentBuilder, RunTrackerFactory, SessionMetricsStore
-from src.application.model_info import ModelCatalog
+from src.application.ports import (
+    AgentBuilder,
+    ModelCatalog,
+    RunObserverFactory,
+    SessionMetricsStore,
+)
 from src.domain.agents import AgentConfiguration
 from src.domain.errors import (
     ConfigError,
@@ -34,7 +38,7 @@ def create_app(
     session_store: SessionMetricsStore,
     model_catalog: ModelCatalog,
     agent_builder: AgentBuilder,
-    tracker_factory: RunTrackerFactory,
+    tracker_factory: RunObserverFactory,
 ) -> FastAPI:
     app = FastAPI(title="Pydantic AI Starter API")
     app.state.configuration_source = configuration_source

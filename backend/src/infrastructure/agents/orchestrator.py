@@ -9,7 +9,8 @@ from uuid import uuid4
 from pydantic_ai import Agent, RunCancelled, RunContext
 from pydantic_ai.usage import RunUsage
 
-from src.application.delegation import SpecialistResult, delegate_to_specialist
+from src.application.delegation import delegate_to_specialist
+from src.application.ports import SpecialistResult
 from src.domain.agents import AgentRole, AgentSettings
 from src.domain.delegation import DelegationEvent
 from src.infrastructure.agents.common import OnUsage, build_configured_agent

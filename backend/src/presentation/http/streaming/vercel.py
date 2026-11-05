@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any, cast
 
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.response_types import BaseChunk, DataChunk
 from starlette.requests import Request
 
+from src.application.ports import RunObserver
 from src.domain.delegation import DelegationEvent, DelegationEventKind
 from src.presentation.http.streaming.schemas import DelegatedSpecialistEvent
 
@@ -72,6 +73,28 @@ class DelegationVercelAIAdapter(VercelAIAdapter):
     def run_stream(self, **kwargs: Any) -> AsyncIterator[BaseChunk]:  # noqa: ANN401
         stream = super().run_stream(**kwargs)
         return _merge_stream(stream, self.broker) if self.broker is not None else stream
+
+
+def session_metrics_chunk(
+    observer: RunObserver | None,
+) -> Callable[[object], AsyncIterator[DataChunk]] | None:
+    """Map a run observer onto the SDK completion callback the adapter needs."""
+    if observer is None:
+        return None
+
+    async def emit(_result: object) -> AsyncIterator[DataChunk]:
+        session = observer.observe().session
+        yield DataChunk(
+            type="data-session-metrics",
+            data={
+                "input_tokens": session.input_tokens,
+                "output_tokens": session.output_tokens,
+                "cache_read_tokens": session.cached_tokens,
+                "total_tokens": session.total_tokens,
+            },
+        )
+
+    return emit
 
 
 async def _merge_stream(

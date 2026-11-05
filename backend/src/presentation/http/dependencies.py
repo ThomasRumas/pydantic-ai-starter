@@ -7,8 +7,12 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 
-from src.application.chat import AgentBuilder, RunTrackerFactory, SessionMetricsStore
-from src.application.model_info import ModelCatalog
+from src.application.ports import (
+    AgentBuilder,
+    ModelCatalog,
+    RunObserverFactory,
+    SessionMetricsStore,
+)
 from src.domain.agents import AgentConfiguration
 
 
@@ -42,7 +46,7 @@ def get_agent_builder(request: Request) -> AgentBuilder:
     return request.app.state.agent_builder
 
 
-def get_tracker_factory(request: Request) -> RunTrackerFactory:
+def get_tracker_factory(request: Request) -> RunObserverFactory:
     return request.app.state.tracker_factory
 
 
@@ -51,4 +55,4 @@ SessionStoreDep = Annotated[SessionMetricsStore, Depends(get_session_store)]
 SessionIdDep = Annotated[str | None, Depends(get_session_id)]
 ModelCatalogDep = Annotated[ModelCatalog, Depends(get_model_catalog)]
 AgentBuilderDep = Annotated[AgentBuilder, Depends(get_agent_builder)]
-RunTrackerFactoryDep = Annotated[RunTrackerFactory, Depends(get_tracker_factory)]
+RunObserverFactoryDep = Annotated[RunObserverFactory, Depends(get_tracker_factory)]

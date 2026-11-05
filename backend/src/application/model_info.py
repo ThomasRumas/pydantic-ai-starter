@@ -1,17 +1,12 @@
-"""Model information use case and outbound port."""
+"""Model information use case."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
 
+from src.application.ports import ModelCatalog
 from src.domain.agents import AgentRole, AgentSettings
-from src.domain.model_info import ModelMetadata
-
-
-class ModelCatalog(Protocol):
-    async def find(self, settings: AgentSettings) -> ModelMetadata: ...
 
 
 @dataclass(frozen=True, slots=True)
