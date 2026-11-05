@@ -3,8 +3,11 @@ from __future__ import annotations
 import json
 import os
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from pydantic import ValidationError
+from pydantic_settings import SettingsError
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, Settings, get_settings
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
 
@@ -18,20 +21,18 @@ def test_any_cors_env_value_yields_only_string_origins(raw: str) -> None:
     get_settings.cache_clear()
     os.environ["CORS_ORIGINS"] = raw
     try:
-        origins = get_settings().cors_origins
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list) and all(isinstance(item, str) for item in parsed):
+            assert get_settings().cors_origins == parsed
+        else:
+            with pytest.raises((SettingsError, ValidationError)):
+                get_settings()
     finally:
         os.environ.pop("CORS_ORIGINS", None)
         get_settings.cache_clear()
-
-    assert [item for item in origins if not isinstance(item, str)] == []
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        parsed = None
-    if isinstance(parsed, list) and all(isinstance(item, str) for item in parsed):
-        assert origins == parsed
-    else:
-        assert origins == DEFAULT_CORS_ORIGINS
 
 
 @given(items=st.lists(st.text(max_size=50)))
@@ -44,7 +45,8 @@ def test_non_string_items_never_reach_cors_origins(items: list[bool | int | None
     os.environ["CORS_ORIGINS"] = json.dumps(items)
     try:
         get_settings.cache_clear()
-        assert get_settings().cors_origins == DEFAULT_CORS_ORIGINS
+        with pytest.raises((SettingsError, ValidationError)):
+            get_settings()
     finally:
         os.environ.pop("CORS_ORIGINS", None)
         get_settings.cache_clear()

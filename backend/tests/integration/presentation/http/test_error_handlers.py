@@ -16,6 +16,7 @@ from src.domain.errors import (
     UnknownAgentError,
 )
 from src.domain.model_info import ModelMetadata
+from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
@@ -34,7 +35,6 @@ EXPECTED: dict[type[DomainError], tuple[int, str, str]] = {
 def _app(
     *,
     catalog_failure: BaseException | None = None,
-    configuration_failure: BaseException | None = None,
 ) -> FastAPI:
     settings = AgentSettings("key", "https://api.example/v1", "model")
 
@@ -44,16 +44,12 @@ def _app(
                 raise catalog_failure
             return ModelMetadata(settings.model)
 
-    def configuration_source() -> AgentConfiguration:
-        if configuration_failure is not None:
-            raise configuration_failure
-        return AgentConfiguration(settings)
-
     def builder(settings: AgentSettings, **kwargs: Any) -> object:
         return object()
 
     return create_app(
-        configuration_source=configuration_source,
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
         session_store=InMemorySessionMetricsStore(),
         model_catalog=Catalog(),
         agent_builder=builder,
@@ -95,7 +91,7 @@ def test_every_domain_error_is_handled_exactly_once() -> None:
 
 @pytest.mark.parametrize("error_type", DOMAIN_ERRORS, ids=lambda error: error.__name__)
 def test_domain_error_maps_to_its_declared_status(error_type: type[DomainError]) -> None:
-    app = _app(configuration_failure=error_type("provider down"))
+    app = _app(catalog_failure=error_type("provider down"))
     with TestClient(app) as client:
         response = client.get("/api/model-info")
     assert response.status_code == EXPECTED[error_type][0]
@@ -141,7 +137,7 @@ def test_untrusted_catalog_message_never_leaks_past_detail(message: str) -> None
 
 @given(message=st.text(max_size=100))
 def test_untrusted_unknown_agent_message_stays_in_payload(message: str) -> None:
-    app = _app(configuration_failure=UnknownAgentError(message))
+    app = _app(catalog_failure=UnknownAgentError(message))
     with TestClient(app) as client:
         response = client.get("/api/model-info")
     assert response.status_code == 400

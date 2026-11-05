@@ -8,6 +8,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic_ai import Agent
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
+from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
@@ -31,7 +32,8 @@ def test_chat_dispatches_with_dependency_composition(monkeypatch) -> None:
         return object()
 
     app = create_app(
-        configuration_source=lambda: AgentConfiguration(settings),
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
         session_store=InMemorySessionMetricsStore(),
         model_catalog=Catalog(),
         agent_builder=builder,
@@ -58,7 +60,8 @@ def test_chat_metrics_callback_only_with_session_id(monkeypatch, with_session: b
             return ModelMetadata("model")
 
     app = create_app(
-        configuration_source=lambda: AgentConfiguration(settings),
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
         session_store=InMemorySessionMetricsStore(),
         model_catalog=Catalog(),
         agent_builder=lambda settings, **kwargs: object(),
@@ -101,7 +104,8 @@ def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None
         return Agent("test", name="orchestrator_agent", instructions="hi", capabilities=capabilities)
 
     app = create_app(
-        configuration_source=lambda: AgentConfiguration(settings),
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
         session_store=store,
         model_catalog=Catalog(),
         agent_builder=builder,

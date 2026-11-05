@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from hypothesis import given
 from hypothesis import strategies as st
+from pydantic import ValidationError
+from pydantic_settings import SettingsError
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
@@ -14,7 +17,7 @@ from src.presentation.http.app import create_app
 from starlette.testclient import TestClient
 
 
-def _app():
+def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
     settings = AgentSettings("key", "https://api.example/v1", "model")
 
     class Catalog:
@@ -25,7 +28,8 @@ def _app():
         return object()
 
     return create_app(
-        configuration_source=lambda: AgentConfiguration(settings),
+        cors_origins=cors_origins,
+        configuration=AgentConfiguration(settings),
         session_store=InMemorySessionMetricsStore(),
         model_catalog=Catalog(),
         agent_builder=builder,
@@ -79,28 +83,25 @@ def test_cors_defaults_to_local_origins(monkeypatch) -> None:
         get_settings.cache_clear()
 
 
-def test_cors_ignores_malformed_origins(monkeypatch) -> None:
+def test_cors_rejects_malformed_origins(monkeypatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", "https://frontend.example")
     get_settings.cache_clear()
     try:
-        assert get_settings().cors_origins == DEFAULT_CORS_ORIGINS
+        with pytest.raises((SettingsError, ValidationError)):
+            get_settings()
     finally:
         get_settings.cache_clear()
 
 
-def test_cors_allows_configured_origin(monkeypatch) -> None:
-    monkeypatch.setenv("CORS_ORIGINS", '["https://frontend.example"]')
-    get_settings.cache_clear()
-    try:
-        with TestClient(_app()) as client:
-            response = client.options(
-                "/api/agents",
-                headers={
-                    "Origin": "https://frontend.example",
-                    "Access-Control-Request-Method": "GET",
-                },
-            )
-        assert response.status_code == 200
-        assert response.headers["access-control-allow-origin"] == "https://frontend.example"
-    finally:
-        get_settings.cache_clear()
+def test_cors_allows_configured_origin() -> None:
+    app = _app(cors_origins=["https://frontend.example"])
+    with TestClient(app) as client:
+        response = client.options(
+            "/api/agents",
+            headers={
+                "Origin": "https://frontend.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://frontend.example"

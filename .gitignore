@@ -19,3 +19,5 @@ config.toml
 .codegraph
 .opencode
 .playwright-cli
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

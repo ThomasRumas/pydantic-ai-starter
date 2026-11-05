@@ -17,10 +17,7 @@ from src.domain.agents import AgentConfiguration
 
 
 def get_configuration(request: Request) -> AgentConfiguration:
-    source = getattr(request.app.state, "configuration_source", None)
-    if source is None:
-        raise RuntimeError("configuration source is not configured")
-    return source()
+    return request.app.state.configuration
 
 
 def get_session_store(request: Request) -> SessionMetricsStore:

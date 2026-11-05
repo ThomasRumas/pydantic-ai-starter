@@ -5,8 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import ValidationError
-from pydantic_settings import BaseSettings, SettingsError
+from pydantic_settings import BaseSettings
 
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
 
@@ -17,19 +16,12 @@ class Settings(BaseSettings):
     """One settings model, read once: env vars carry framework settings, TOML path carries app config."""
 
     cors_origins: list[str] = DEFAULT_CORS_ORIGINS  # env CORS_ORIGINS, json: convention
-    # shortcut: config_path is documented but nothing consumes it yet, 037 wires it into bootstrap
     config_path: Path = DEFAULT_CONFIG_PATH  # env CONFIG_PATH
 
 
 @lru_cache
 def get_settings() -> Settings:
-    # shortcut: an unusable env value (bad JSON, non-string items) falls back to declared defaults
-    # instead of crashing app startup; 037 owns reporting the rejected value at startup.
-    try:
-        return Settings()
-    except (SettingsError, ValidationError):
-        # model_construct: field defaults only, so the rejected env value is not parsed again.
-        return Settings.model_construct(cors_origins=DEFAULT_CORS_ORIGINS)
+    return Settings()
 
 
 __all__ = ["DEFAULT_CORS_ORIGINS", "Settings", "get_settings"]

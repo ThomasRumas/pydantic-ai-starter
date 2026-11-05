@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -21,7 +22,6 @@ from src.domain.errors import (
     ModelNotFoundError,
     UnknownAgentError,
 )
-from src.infrastructure.config.settings import get_settings
 from src.presentation.http.api.routers import create_api_router
 from src.presentation.http.errors import (
     handle_config_error,
@@ -34,21 +34,23 @@ from src.presentation.http.errors import (
 
 def create_app(
     *,
-    configuration_source: Callable[[], AgentConfiguration],
+    cors_origins: list[str],
+    configuration: AgentConfiguration,
+    lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
     session_store: SessionMetricsStore,
     model_catalog: ModelCatalog,
     agent_builder: AgentBuilder,
     tracker_factory: RunObserverFactory,
 ) -> FastAPI:
-    app = FastAPI(title="Pydantic AI Starter API")
-    app.state.configuration_source = configuration_source
+    app = FastAPI(title="Pydantic AI Starter API", lifespan=lifespan)
+    app.state.configuration = configuration
     app.state.session_store = session_store
     app.state.model_catalog = model_catalog
     app.state.agent_builder = agent_builder
     app.state.tracker_factory = tracker_factory
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=get_settings().cors_origins,
+        allow_origins=cors_origins,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
