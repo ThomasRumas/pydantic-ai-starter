@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import ast
+import inspect
+from pathlib import Path
+
+from fastapi import FastAPI
+from hypothesis import given
+from hypothesis import strategies as st
+from src.application.model_info import ModelCatalog
+from src.domain.agents import AgentConfiguration, AgentSettings
+from src.domain.model_info import ModelMetadata
+from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
+from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
+from src.presentation.http.app import create_app
+from starlette.testclient import TestClient
+
+BOUNDARY_MODELS = {"AgentNamesResponse", "ModelInfoResponse", "ErrorPayload"}
+# /chat is the documented streaming exception (http-api rule 004): the SDK adapter returns Response.
+STREAMING_PATHS = {"/chat"}
+BARE_ANNOTATIONS = {"dict", "Any", "Response"}
+
+
+def _http_dir() -> Path:
+    source = inspect.getsourcefile(create_app)
+    assert source is not None
+    return Path(source).parent
+
+
+class _FixedCatalog:
+    async def find(self, settings: AgentSettings) -> ModelMetadata:
+        return ModelMetadata("detected-model", 131072)
+
+
+def _app(model_catalog: ModelCatalog) -> FastAPI:
+    settings = AgentSettings("key", "https://provider.example/v1", "configured-model", 64000)
+    return create_app(
+        configuration_source=lambda: AgentConfiguration(settings),
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=model_catalog,
+        agent_builder=lambda settings, **kwargs: object(),
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+
+
+def test_agents_wire_body_is_named_by_the_boundary_model() -> None:
+    with TestClient(_app(_FixedCatalog())) as client:
+        response = client.get("/api/agents")
+    assert response.status_code == 200
+    assert response.json() == {"agents": ["orchestrator", "web_search", "custom_tools"]}
+
+
+def test_model_info_wire_body_carries_both_boundary_fields() -> None:
+    with TestClient(_app(_FixedCatalog())) as client:
+        response = client.get("/api/model-info")
+    assert response.status_code == 200
+    assert response.json() == {"name": "detected-model", "context_size": 131072}
+
+
+@given(
+    name=st.text(min_size=1, max_size=24),
+    context_window=st.integers(min_value=1, max_value=10_000_000),
+)
+def test_generated_metadata_reaches_the_wire_unchanged(name: str, context_window: int) -> None:
+    class Catalog:
+        async def find(self, settings: AgentSettings) -> ModelMetadata:
+            return ModelMetadata(name, context_window)
+
+    with TestClient(_app(Catalog())) as client:
+        response = client.get("/api/model-info")
+    assert response.status_code == 200
+    assert response.json() == {"name": name, "context_size": context_window}
+
+
+def test_openapi_declares_one_boundary_model_per_payload() -> None:
+    document = _app(_FixedCatalog()).openapi()
+    components = document["components"]["schemas"]
+    assert set(components) == {"AgentNamesResponse", "ModelInfoResponse"}
+    for path, model, fields in (
+        ("/api/agents", "AgentNamesResponse", {"agents"}),
+        ("/api/model-info", "ModelInfoResponse", {"name", "context_size"}),
+    ):
+        success = document["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]
+        assert success["schema"] == {"$ref": f"#/components/schemas/{model}"}
+        component = components[model]
+        assert set(component["required"]) == fields
+        assert set(component["properties"]) == fields
+
+
+def test_routers_annotate_and_map_payloads_without_inline_models() -> None:
+    offenders: list[str] = []
+    for module in sorted((_http_dir() / "api" / "routers").rglob("*.py")):
+        tree = ast.parse(module.read_text())
+        route_paths: list[str] = []
+        maps_via_from_domain = False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for decorator in node.decorator_list:
+                    if not (
+                        isinstance(decorator, ast.Call)
+                        and isinstance(decorator.func, ast.Attribute)
+                        and isinstance(decorator.func.value, ast.Name)
+                        and decorator.func.value.id == "router"
+                        and decorator.args
+                        and isinstance(decorator.args[0], ast.Constant)
+                        and isinstance(decorator.args[0].value, str)
+                    ):
+                        continue
+                    path = decorator.args[0].value
+                    route_paths.append(path)
+                    if path in STREAMING_PATHS:
+                        continue
+                    annotation = node.returns
+                    if not isinstance(annotation, ast.Name) or annotation.id in BARE_ANNOTATIONS:
+                        offenders.append(f"{module}: {node.name} returns {path}")
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id in BOUNDARY_MODELS:
+                    offenders.append(f"{module}: {node.lineno} builds {node.func.id} inline")
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "from_domain":
+                    maps_via_from_domain = True
+        if set(route_paths) - STREAMING_PATHS and not maps_via_from_domain:
+            offenders.append(f"{module}: no from_domain mapper")
+    assert offenders == []
+
+
+def test_boundary_models_are_declared_exactly_once_under_http() -> None:
+    source_root = _http_dir().parents[1]
+    expected_declaration = {
+        "AgentNamesResponse": _http_dir() / "api" / "schemas" / "agents.py",
+        "ModelInfoResponse": _http_dir() / "api" / "schemas" / "model_info.py",
+        "ErrorPayload": _http_dir() / "errors.py",
+    }
+    for name, declared_at in expected_declaration.items():
+        declarations = [
+            path
+            for path in source_root.rglob("*.py")
+            if any(
+                isinstance(node, ast.ClassDef) and node.name == name
+                for node in ast.walk(ast.parse(path.read_text()))
+            )
+        ]
+        assert declarations == [declared_at]
+
+
+def _flat_schemas_import(path: Path) -> bool:
+    """True when the module still imports the deleted flat schemas module."""
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            imported = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported = [f"{node.module}.{alias.name}" for alias in node.names]
+        else:
+            continue
+        for name in imported:
+            parts = name.split(".")
+            if parts[:3] == ["src", "presentation", "http"] and parts[3:4] == ["schemas"]:
+                return True
+    return False
+
+
+def test_flat_http_schemas_module_is_gone() -> None:
+    assert not (_http_dir() / "schemas.py").exists()
+    source_root = _http_dir().parents[1]
+    offenders = [
+        path
+        for path in [*source_root.rglob("*.py"), *(source_root.parent / "tests").rglob("*.py")]
+        if _flat_schemas_import(path)
+    ]
+    assert offenders == []
