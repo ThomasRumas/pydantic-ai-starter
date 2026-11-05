@@ -1,0 +1,34 @@
+
+services:
+  llama-server:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: liquid-llama-server
+    restart: unless-stopped
+
+    ports:
+      - "8080:8080"
+
+    volumes:
+      - ./llama-config:/config:ro
+      - ./models:/models
+      - llama-cache:/root/.cache
+
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --models-preset
+      - /config/models.ini
+      - --models-max
+      - "2"
+      - --models-memory-margin
+      - "512"
+      - --parallel
+      - "1"
+
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+
+volumes:
+  llama-cache:

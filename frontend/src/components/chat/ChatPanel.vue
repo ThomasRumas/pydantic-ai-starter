@@ -38,7 +38,7 @@ const specialistPanels = ref<Record<string, DelegatedSpecialistPanelState>>({})
 
 const chat = new Chat({
   transport: new DefaultChatTransport({
-    api: `${apiOrigin}/chat`,
+    api: `${apiOrigin}/api/chat`,
     prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => ({
       headers: store.activeSessionId ? { 'x-session-id': store.activeSessionId } : undefined,
       body: { id, messages: cleanOutgoingChatHistory(messages), trigger, messageId },

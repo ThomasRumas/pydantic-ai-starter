@@ -18,7 +18,7 @@ const apiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? ''
 const modelName = ref('Unavailable')
 const contextSize = ref<number | null>(null)
 
-void fetch(`${apiOrigin}/model-info`)
+void fetch(`${apiOrigin}/api/model-info`)
   .then((response) => {
     if (!response.ok) throw new Error('Model metadata unavailable')
     return response.json() as Promise<ModelInfoDTO>

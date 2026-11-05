@@ -31,7 +31,7 @@
       "merge_system_rule": true
     },
     {
-      "path": "**/routes/**/*.py",
+      "path": "{**/routes/**/*.py,**/api/routers/**/*.py}",
       "rule": "[fastapi-best-practices] FastAPI routes and path operation functions.\n- Path operation functions MUST stay thin: validate input, call one use case, map the output or error. Flag inline business policy, configuration resolution, provider or persistence calls, and raw provider/SDK payload returns.\n- Route collaborators MUST come from the dependency container (`Annotated` aliases wired in `create_app`/`bootstrap.py`); flag route modules importing infrastructure concretes or constructing adapters inline.\n- Routers MUST be created through the version/tag factory (`create_api_router`) and mounted with explicit `prefix=` and `tags=`; flag bare `APIRouter()` construction or route declarations directly on the app object.\n- A response payload uses ONE mechanism — return-type annotation OR `response_model=`, never both; flag `dict`/`Any` returns outside documented streaming routes.\n- Streaming endpoints go through the SDK adapter's encoder (`EventStreamResponse`) with `status_code=200` and declared error parts; flag hand-built stream chunks.\n- Domain failures are raised as domain error types and translated once in this layer; routes declare the matching error model on each failure path.\nSources: engineering-rules/http-api/README.md, architecture/001-backend-layer-structure.md, engineering-rules/streaming/README.md, engineering-rules/error-handling/README.md",
       "merge_system_rule": true
     },
@@ -41,7 +41,7 @@
       "merge_system_rule": true
     },
     {
-      "path": "**/schemas.py",
+      "path": "{**/schemas.py,**/schemas/**/*.py}",
       "rule": "[fastapi-best-practices] HTTP boundary models (request and response schemas).\n- One boundary model per payload with explicit `Annotated` constraint types; flag bare `dict`, `Any`, or unvalidated JSON in signatures when a model exists.\n- Boundary models MUST NOT double as domain/application models; map explicitly (`to_domain()` or a `model_validator`) to internal types.\n- A request model returns its converted model instead of re-reading its own validated attributes; flag second parsing layers.\n- Secret-bearing fields are `repr=False` or `SecretStr`; secrets never appear in logs or error payloads.\n- Raw SDK chunk dict types stay in the streaming package only.\nSources: engineering-rules/validation-boundaries/README.md, engineering-rules/security/README.md",
       "merge_system_rule": true
     },

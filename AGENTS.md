@@ -47,6 +47,7 @@ This rule has priority over any instruction to resume or continue a failed child
 - `uv run ty check .`
 - `uv run ruff check .`
 - `uv run pytest`
+- `bash .opencodereview/checks/fastapi.sh` (the fastapi stack gate: the three guards above plus static resolution of the installed check globs)
 
 ### Testing strategy 
 
