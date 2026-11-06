@@ -112,7 +112,7 @@ describe('App', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('Model: test-model'))
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledWith('/model-info')
+    expect(fetchMock).toHaveBeenCalledWith('/api/model-info')
     expect(wrapper.get('[aria-label="Chat metadata"]').text()).toContain('Model: test-model')
     expect(wrapper.text()).toContain('Context: 8192')
     expect(wrapper.text()).toContain('Input: 0')
@@ -305,13 +305,13 @@ describe('App', () => {
 
   it('uses same-origin chat when no API origin is configured', () => {
     mount(App)
-    expect(transportOptions.api).toBe('/chat')
+    expect(transportOptions.api).toBe('/api/chat')
   })
 
   it('normalizes a configured API origin for the chat transport', () => {
     vi.stubEnv('VITE_API_URL', ' https://api.example/// ')
     mount(App)
-    expect(transportOptions.api).toBe('https://api.example/chat')
+    expect(transportOptions.api).toBe('https://api.example/api/chat')
   })
 
   it('uses the history-cleaning service for outgoing transport messages', () => {

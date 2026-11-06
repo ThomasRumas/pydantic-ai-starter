@@ -100,7 +100,7 @@ describe('ChatHeader', () => {
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
 
       expect(fetchMock).toHaveBeenCalledWith(
-        origin.trim() ? 'https://api.example/model-info' : '/model-info',
+        origin.trim() ? 'https://api.example/api/model-info' : '/api/model-info',
       )
     },
   )
