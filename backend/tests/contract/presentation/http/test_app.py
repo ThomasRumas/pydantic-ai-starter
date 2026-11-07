@@ -21,8 +21,8 @@ def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
     settings = AgentSettings("key", "https://api.example/v1", "model")
 
     class Catalog:
-        async def find(self, settings: AgentSettings):
-            return ModelMetadata(settings.model)
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata(settings.model)]
 
     def builder(settings: AgentSettings, **kwargs: Any) -> object:
         return object()
@@ -37,7 +37,7 @@ def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
     )
 
 
-EXPECTED_PATHS = {"/api/agents", "/api/chat", "/api/model-info"}
+EXPECTED_PATHS = {"/api/agents", "/api/chat", "/api/models-info"}
 
 
 def test_app_exposes_public_routes() -> None:
@@ -45,12 +45,12 @@ def test_app_exposes_public_routes() -> None:
     assert set(paths) == EXPECTED_PATHS
     assert "get" in paths["/api/agents"]
     assert "post" in paths["/api/chat"]
-    assert "get" in paths["/api/model-info"]
+    assert "get" in paths["/api/models-info"]
 
 
 @given(
     prefix=st.sampled_from(["", "/api", "/api/api", "/api//api"]),
-    resource=st.sampled_from(("/agents", "/chat", "/model-info")),
+    resource=st.sampled_from(("/agents", "/chat", "/models-info")),
 )
 def test_openapi_mounts_paths_exactly_once(prefix: str, resource: str) -> None:
     path = f"{prefix}{resource}"

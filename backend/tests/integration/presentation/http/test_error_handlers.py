@@ -12,7 +12,6 @@ from src.domain.errors import (
     ConfigError,
     DomainError,
     ModelCatalogError,
-    ModelNotFoundError,
     UnknownAgentError,
 )
 from src.domain.model_info import ModelMetadata
@@ -23,10 +22,9 @@ from src.presentation.http.app import create_app
 from src.presentation.http.errors import ErrorPayload
 from starlette.testclient import TestClient
 
-DOMAIN_ERRORS = (ModelCatalogError, ModelNotFoundError, UnknownAgentError, ConfigError)
+DOMAIN_ERRORS = (ModelCatalogError, UnknownAgentError, ConfigError)
 EXPECTED: dict[type[DomainError], tuple[int, str, str]] = {
     ModelCatalogError: (503, "model_catalog_unavailable", "Model catalog unavailable"),
-    ModelNotFoundError: (404, "model_not_found", "Model not found"),
     UnknownAgentError: (400, "unknown_agent", "Unknown agent"),
     ConfigError: (500, "configuration_unavailable", "Configuration unavailable"),
 }
@@ -39,10 +37,10 @@ def _app(
     settings = AgentSettings("key", "https://api.example/v1", "model")
 
     class Catalog:
-        async def find(self, settings: AgentSettings) -> ModelMetadata:
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
             if catalog_failure is not None:
                 raise catalog_failure
-            return ModelMetadata(settings.model)
+            return [ModelMetadata(settings.model)]
 
     def builder(settings: AgentSettings, **kwargs: Any) -> object:
         return object()
@@ -75,7 +73,6 @@ def _body(error_type: type[DomainError], detail: str) -> dict[str, Any]:
 
 
 def test_domain_errors_share_a_base_and_are_not_framework_errors() -> None:
-    assert issubclass(ModelNotFoundError, ModelCatalogError)
     for error_type in DOMAIN_ERRORS:
         assert issubclass(error_type, DomainError)
         assert not issubclass(error_type, HTTPException)
@@ -93,7 +90,7 @@ def test_every_domain_error_is_handled_exactly_once() -> None:
 def test_domain_error_maps_to_its_declared_status(error_type: type[DomainError]) -> None:
     app = _app(catalog_failure=error_type("provider down"))
     with TestClient(app) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
     assert response.status_code == EXPECTED[error_type][0]
     assert response.json() == _body(error_type, "provider down")
 
@@ -101,19 +98,19 @@ def test_domain_error_maps_to_its_declared_status(error_type: type[DomainError])
 def test_catalog_failure_is_503_payload_not_a_bare_500() -> None:
     app = _app(catalog_failure=ModelCatalogError("provider is offline"))
     with TestClient(app) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
     assert response.status_code == 503
     payload = ErrorPayload.model_validate(response.json())
     assert payload.status == 503
     assert payload.detail == "provider is offline"
 
 
-def test_model_not_found_precedes_catalog_error() -> None:
-    app = _app(catalog_failure=ModelNotFoundError("model 'x' absent"))
-    with TestClient(app) as client:
-        response = client.get("/api/model-info")
-    assert response.status_code == 404
-    assert response.json() == _body(ModelNotFoundError, "model 'x' absent")
+def test_deleted_not_found_failure_is_gone_from_the_error_layers() -> None:
+    import src.domain.errors as domain_errors
+    import src.presentation.http.errors as http_errors
+
+    assert not hasattr(domain_errors, "ModelNotFoundError")
+    assert not hasattr(http_errors, "handle_model_not_found")
 
 
 def test_validation_failure_is_422_and_not_500() -> None:
@@ -130,7 +127,7 @@ def test_validation_failure_is_422_and_not_500() -> None:
 def test_untrusted_catalog_message_never_leaks_past_detail(message: str) -> None:
     app = _app(catalog_failure=ModelCatalogError(message))
     with TestClient(app) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
     assert response.status_code == 503
     assert response.json() == _body(ModelCatalogError, message)
 
@@ -139,7 +136,7 @@ def test_untrusted_catalog_message_never_leaks_past_detail(message: str) -> None
 def test_untrusted_unknown_agent_message_stays_in_payload(message: str) -> None:
     app = _app(catalog_failure=UnknownAgentError(message))
     with TestClient(app) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
     assert response.status_code == 400
     assert response.json() == _body(UnknownAgentError, message)
 

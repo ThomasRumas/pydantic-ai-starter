@@ -42,7 +42,7 @@ const chatState = {
 }
 type ModelInfoResponse = {
   ok: boolean
-  json: () => Promise<{ name: string; context_size: number }>
+  json: () => Promise<unknown>
 }
 const fetchMock = vi.fn<() => Promise<ModelInfoResponse>>()
 
@@ -94,7 +94,7 @@ describe('App', () => {
     vi.clearAllMocks()
     fetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ name: 'test-model', context_size: 8192 }),
+      json: async () => ({ models: [{ id: 'test-model', context_size: 8192 }] }),
     })
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -112,7 +112,7 @@ describe('App', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('Model: test-model'))
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledWith('/api/model-info')
+    expect(fetchMock).toHaveBeenCalledWith('/api/models-info')
     expect(wrapper.get('[aria-label="Chat metadata"]').text()).toContain('Model: test-model')
     expect(wrapper.text()).toContain('Context: 8192')
     expect(wrapper.text()).toContain('Input: 0')

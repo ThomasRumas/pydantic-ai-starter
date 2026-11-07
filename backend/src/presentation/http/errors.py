@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
-from src.domain.errors import ConfigError, ModelCatalogError, ModelNotFoundError, UnknownAgentError
+from src.domain.errors import ConfigError, ModelCatalogError, UnknownAgentError
 
 
 class ErrorPayload(BaseModel):
@@ -47,10 +47,6 @@ def _validation_problems(exc: RequestValidationError) -> list[dict[str, str]]:
 
 async def handle_model_catalog_error(request: Request, exc: ModelCatalogError) -> JSONResponse:
     return _problem(503, "model_catalog_unavailable", "Model catalog unavailable", str(exc))
-
-
-async def handle_model_not_found(request: Request, exc: ModelNotFoundError) -> JSONResponse:
-    return _problem(404, "model_not_found", "Model not found", str(exc))
 
 
 async def handle_unknown_agent_error(request: Request, exc: UnknownAgentError) -> JSONResponse:

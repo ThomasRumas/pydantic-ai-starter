@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { CardHeader, CardTitle } from '../ui/card'
-import type { ModelInfoDTO, SessionMetrics } from './dto/chat.dto'
+import type { ModelInfoDTO, ModelsInfoDTO, SessionMetrics } from './dto/chat.dto'
 
 defineProps<{
   metrics: SessionMetrics
@@ -18,15 +18,17 @@ const apiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? ''
 const modelName = ref('Unavailable')
 const contextSize = ref<number | null>(null)
 
-void fetch(`${apiOrigin}/api/model-info`)
+void fetch(`${apiOrigin}/api/models-info`)
   .then((response) => {
     if (!response.ok) throw new Error('Model metadata unavailable')
-    return response.json() as Promise<ModelInfoDTO>
+    return response.json() as Promise<ModelsInfoDTO>
   })
-  .then((metadata) => {
-    if (typeof metadata.name === 'string' && metadata.name) modelName.value = metadata.name
-    if (typeof metadata.context_size === 'number' && metadata.context_size > 0)
-      contextSize.value = metadata.context_size
+  .then((payload) => {
+    const models = Array.isArray(payload.models) ? payload.models : []
+    const first = models[0] as ModelInfoDTO | undefined
+    if (typeof first?.id === 'string' && first.id) modelName.value = first.id
+    if (typeof first?.context_size === 'number' && first.context_size > 0)
+      contextSize.value = first.context_size
   })
   .catch(() => undefined)
 </script>

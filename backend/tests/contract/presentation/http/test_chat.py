@@ -24,8 +24,8 @@ def test_chat_dispatches_with_dependency_composition(monkeypatch) -> None:
     builder_calls: list[dict] = []
 
     class Catalog:
-        async def find(self, settings: AgentSettings) -> ModelMetadata:
-            return ModelMetadata("model")
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata("model")]
 
     def builder(settings: AgentSettings, **kwargs):
         builder_calls.append({"settings": settings, **kwargs})
@@ -56,8 +56,8 @@ def test_chat_metrics_callback_only_with_session_id(monkeypatch, with_session: b
     monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
 
     class Catalog:
-        async def find(self, settings: AgentSettings) -> ModelMetadata:
-            return ModelMetadata("model")
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata("model")]
 
     app = create_app(
         cors_origins=DEFAULT_CORS_ORIGINS,
@@ -95,8 +95,8 @@ def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None
     store = InMemorySessionMetricsStore()
 
     class Catalog:
-        async def find(self, settings: AgentSettings) -> ModelMetadata:
-            return ModelMetadata("model")
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata("model")]
 
     def builder(settings: AgentSettings, **kwargs):
         tracker = kwargs.get("tracker")

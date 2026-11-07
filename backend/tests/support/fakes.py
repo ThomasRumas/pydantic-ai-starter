@@ -21,8 +21,8 @@ DETECTED_MODEL = ModelMetadata("detected-model", 131072)
 class FixedCatalog:
     """ModelCatalog port that answers with canned metadata, no transport involved."""
 
-    async def find(self, settings: AgentSettings) -> ModelMetadata:
-        return DETECTED_MODEL
+    async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+        return [DETECTED_MODEL]
 
 
 def canned_catalog(models: dict[str, int]) -> HttpxModelCatalog:
@@ -32,7 +32,7 @@ def canned_catalog(models: dict[str, int]) -> HttpxModelCatalog:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json={"data": [{"id": name, "max_context_length": size} for name, size in models.items()]},
+            json={"data": [{"id": name, "meta": {"n_ctx": size}} for name, size in models.items()]},
         )
 
     return HttpxModelCatalog(httpx.AsyncClient(transport=httpx.MockTransport(handler)))

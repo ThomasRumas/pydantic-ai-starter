@@ -11,10 +11,6 @@ class ModelCatalogError(DomainError):
     """Model catalog is unreachable or unusable."""
 
 
-class ModelNotFoundError(ModelCatalogError):
-    """Configured model is unavailable from the provider."""
-
-
 class UnknownAgentError(DomainError):
     """Raised when a caller requests an unknown agent role."""
 
@@ -27,6 +23,5 @@ __all__ = [
     "ConfigError",
     "DomainError",
     "ModelCatalogError",
-    "ModelNotFoundError",
     "UnknownAgentError",
 ]

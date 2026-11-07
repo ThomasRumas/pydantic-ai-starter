@@ -7,12 +7,7 @@ from dataclasses import dataclass
 
 from src.application.ports import ModelCatalog
 from src.domain.agents import AgentRole, AgentSettings
-
-
-@dataclass(frozen=True, slots=True)
-class ModelInfoResult:
-    name: str
-    context_size: int
+from src.domain.model_info import ModelMetadata
 
 
 @dataclass(slots=True)
@@ -20,8 +15,5 @@ class GetModelInfo:
     resolve_settings: Callable[[AgentRole], AgentSettings]
     catalog: ModelCatalog
 
-    async def execute(self) -> ModelInfoResult:
-        settings = self.resolve_settings(AgentRole.ORCHESTRATOR)
-        detected = await self.catalog.find(settings)
-        context_size = detected.context_window or settings.context_window
-        return ModelInfoResult(detected.name, context_size)
+    async def execute(self) -> list[ModelMetadata]:
+        return await self.catalog.discover(self.resolve_settings(AgentRole.ORCHESTRATOR))

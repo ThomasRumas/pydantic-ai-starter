@@ -2,30 +2,58 @@ import asyncio
 
 import pytest
 from src.application.model_info import GetModelInfo
-from src.domain.agents import AgentSettings
+from src.domain.agents import AgentRole, AgentSettings
 from src.domain.errors import ModelCatalogError
 from src.domain.model_info import ModelMetadata
 
-
-def test_model_info_uses_detected_context() -> None:
-    expected_settings = AgentSettings("key", "https://api.example/v1", "configured")
-
-    class Catalog:
-        async def find(self, settings: AgentSettings):
-            assert settings == expected_settings
-            return ModelMetadata("detected", 131072)
-
-    result = asyncio.run(GetModelInfo(lambda role: expected_settings, Catalog()).execute())
-    assert result.name == "detected"
-    assert result.context_size == 131072
+SETTINGS = AgentSettings("key", "https://api.example/v1", "configured")
+DETECTED = [ModelMetadata("first", 131072), ModelMetadata("second", None, ("image",), ("text",))]
 
 
-def test_model_info_propagates_catalog_failure() -> None:
-    expected_settings = AgentSettings("key", "https://api.example/v1", "configured")
+class _Catalog:
+    def __init__(self, models: list[ModelMetadata] | None = None, failure: Exception | None = None) -> None:
+        self.models = DETECTED if models is None else models
+        self.failure = failure
+        self.seen: list[AgentSettings] = []
 
-    class Catalog:
-        async def find(self, settings: AgentSettings):
-            raise ModelCatalogError("offline")
+    async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+        if self.failure is not None:
+            raise self.failure
+        self.seen.append(settings)
+        return self.models
+
+
+def _use_case(catalog: _Catalog) -> GetModelInfo:
+    return GetModelInfo(lambda role: SETTINGS, catalog)
+
+
+def test_models_info_returns_the_catalog_list_unchanged() -> None:
+    catalog = _Catalog()
+
+    result = asyncio.run(_use_case(catalog).execute())
+
+    assert result == DETECTED
+    assert catalog.seen == [SETTINGS]
+
+
+def test_models_info_resolves_only_the_orchestrator_role() -> None:
+    roles: list[AgentRole] = []
+
+    def resolve(role: AgentRole) -> AgentSettings:
+        roles.append(role)
+        return SETTINGS
+
+    asyncio.run(GetModelInfo(resolve, _Catalog([])).execute())
+
+    assert roles == [AgentRole.ORCHESTRATOR]
+
+
+def test_models_info_passes_through_an_empty_catalog() -> None:
+    assert asyncio.run(_use_case(_Catalog([])).execute()) == []
+
+
+def test_models_info_propagates_catalog_failure() -> None:
+    catalog = _Catalog(failure=ModelCatalogError("offline"))
 
     with pytest.raises(ModelCatalogError):
-        asyncio.run(GetModelInfo(lambda role: expected_settings, Catalog()).execute())
+        asyncio.run(_use_case(catalog).execute())

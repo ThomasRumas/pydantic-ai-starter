@@ -38,7 +38,7 @@ class AgentBuilder(Protocol):
 
 
 class ModelCatalog(Protocol):
-    async def find(self, settings: AgentSettings) -> ModelMetadata: ...
+    async def discover(self, settings: AgentSettings) -> list[ModelMetadata]: ...
 
 
 class UsageValues(Protocol):

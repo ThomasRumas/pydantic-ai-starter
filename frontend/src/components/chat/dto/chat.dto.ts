@@ -1,7 +1,12 @@
-/** Untrusted payload returned by the model metadata endpoint. */
+/** Untrusted entry returned by the model catalog endpoint. */
 export type ModelInfoDTO = {
-  name?: unknown
+  id?: unknown
   context_size?: unknown
+}
+
+/** Untrusted payload returned by the model catalog endpoint. */
+export type ModelsInfoDTO = {
+  models?: unknown
 }
 
 export type SessionMetrics = {

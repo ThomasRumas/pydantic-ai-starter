@@ -31,6 +31,19 @@ FLAT_TOML = (
 )
 
 
+def _models_body(model_id: str, context_size: int) -> dict[str, object]:
+    return {
+        "models": [
+            {
+                "id": model_id,
+                "context_size": context_size,
+                "input_modalities": ["text"],
+                "output_modalities": ["text"],
+            }
+        ]
+    }
+
+
 def _canned_models(
     models: dict[str, int], events: list[str]
 ) -> Callable[[httpx.Request], httpx.Response]:
@@ -89,14 +102,14 @@ def test_configuration_is_read_once_at_startup(tmp_path: Path, monkeypatch) -> N
 
     with TestClient(app) as client:
         agents = client.get("/api/agents")
-        info = client.get("/api/model-info")
+        info = client.get("/api/models-info")
         agents_again = client.get("/api/agents")
-        info_again = client.get("/api/model-info")
+        info_again = client.get("/api/models-info")
 
     assert agents.status_code == agents_again.status_code == 200
     assert agents.json() == agents_again.json() == AGENTS_BODY
     assert info.status_code == info_again.status_code == 200
-    assert info.json() == info_again.json() == {"name": "orchestrator-model", "context_size": 2048}
+    assert info.json() == info_again.json() == _models_body("orchestrator-model", 2048)
     assert events == [f"request {MODEL_URL}", f"request {MODEL_URL}", "aclose"]
 
 
@@ -124,11 +137,11 @@ def test_config_path_selects_the_file_at_startup(tmp_path: Path, monkeypatch) ->
     _record_shutdown(monkeypatch, events)
 
     with TestClient(get_app()) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
         agents = client.get("/api/agents")
 
     assert response.status_code == agents.status_code == 200
-    assert response.json() == {"name": "flat-model", "context_size": 8192}
+    assert response.json() == _models_body("flat-model", 8192)
     assert agents.json() == AGENTS_BODY
     assert events == [f"request {MODEL_URL}", "aclose"]
 
@@ -150,10 +163,10 @@ def test_shared_client_closed_once_at_shutdown(tmp_path: Path, monkeypatch) -> N
     app = get_app()
     with TestClient(app) as client:
         agents = client.get("/api/agents")
-        info = client.get("/api/model-info")
+        info = client.get("/api/models-info")
 
     assert agents.status_code == info.status_code == 200
-    assert info.json() == {"name": "orchestrator-model", "context_size": 2048}
+    assert info.json() == _models_body("orchestrator-model", 2048)
     assert events == [f"request {MODEL_URL}", "aclose"]
 
 
@@ -176,12 +189,12 @@ def test_client_survives_requests_without_its_own_lifespan(monkeypatch) -> None:
     )
 
     with TestClient(app) as client:
-        info = client.get("/api/model-info")
-        info_again = client.get("/api/model-info")
+        info = client.get("/api/models-info")
+        info_again = client.get("/api/models-info")
         agents = client.get("/api/agents")
 
     assert info.status_code == info_again.status_code == agents.status_code == 200
-    assert info.json() == info_again.json() == {"name": "flat-model", "context_size": 8192}
+    assert info.json() == info_again.json() == _models_body("flat-model", 8192)
     assert agents.json() == AGENTS_BODY
     # EC-5: with no lifecycle owner, the injected client stays open across requests.
     assert events == [f"request {MODEL_URL}", f"request {MODEL_URL}"]

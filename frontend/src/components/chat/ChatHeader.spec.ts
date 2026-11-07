@@ -25,7 +25,7 @@ describe('ChatHeader', () => {
     vi.stubGlobal('fetch', fetchMock)
     fetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ name: 'test-model', context_size: 8192 }),
+      json: async () => ({ models: [{ id: 'test-model', context_size: 8192 }] }),
     })
   })
 
@@ -62,8 +62,20 @@ describe('ChatHeader', () => {
       () =>
         fetchMock.mockResolvedValueOnce({
           ok: true,
-          json: async () => ({ name: 42, context_size: 0 }),
+          json: async () => ({ models: [{ id: 42, context_size: 0 }] }),
         }),
+    ],
+    [
+      'missing models',
+      () => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) }),
+    ],
+    [
+      'empty model list',
+      () => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ models: [] }) }),
+    ],
+    [
+      'non-array model list',
+      () => fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ models: 'nope' }) }),
     ],
   ])('uses safe fallbacks after %s without retrying', async (_case, configure) => {
     configure()
@@ -82,7 +94,7 @@ describe('ChatHeader', () => {
   it('keeps valid metadata independently when another value is invalid', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ name: 'valid-model', context_size: -1 }),
+      json: async () => ({ models: [{ id: 'valid-model', context_size: -1 }] }),
     })
     const wrapper = mount(ChatHeader, {
       props: { metrics, navigationLocked: false },
@@ -100,7 +112,7 @@ describe('ChatHeader', () => {
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
 
       expect(fetchMock).toHaveBeenCalledWith(
-        origin.trim() ? 'https://api.example/api/model-info' : '/api/model-info',
+        origin.trim() ? 'https://api.example/api/models-info' : '/api/models-info',
       )
     },
   )

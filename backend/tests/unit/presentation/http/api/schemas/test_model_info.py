@@ -1,46 +1,111 @@
 from __future__ import annotations
 
 import json
-from dataclasses import fields
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from src.application.model_info import ModelInfoResult
-from src.presentation.http.api.schemas.model_info import ModelInfoResponse
+from src.domain.model_info import ModelMetadata
+from src.presentation.http.api.schemas.model_info import ModelInfoResponse, ModelsInfoResponse
+
+MODALITIES = st.lists(st.text(min_size=1, max_size=8), min_size=1, max_size=3)
+ENTRY_FIELDS = {"id", "context_size", "input_modalities", "output_modalities"}
 
 
-@given(name=st.text(min_size=1, max_size=32), context_size=st.integers(min_value=1))
-def test_from_domain_carries_every_model_info_field(name: str, context_size: int) -> None:
-    result = ModelInfoResult(name, context_size)
-    response = ModelInfoResponse.from_domain(result)
-    assert response.name == result.name
-    assert response.context_size == result.context_size
-    assert json.loads(response.model_dump_json()) == {"name": name, "context_size": context_size}
+@given(
+    name=st.text(min_size=1, max_size=32),
+    context_window=st.one_of(st.none(), st.integers(min_value=1, max_value=10_000_000)),
+    inputs=MODALITIES,
+    outputs=MODALITIES,
+)
+def test_from_domain_carries_every_model_field(
+    name: str,
+    context_window: int | None,
+    inputs: list[str],
+    outputs: list[str],
+) -> None:
+    model = ModelMetadata(name, context_window, tuple(inputs), tuple(outputs))
+
+    payload = ModelsInfoResponse.from_domain([model])
+
+    assert json.loads(payload.model_dump_json()) == {
+        "models": [
+            {
+                "id": name,
+                "context_size": context_window,
+                "input_modalities": inputs,
+                "output_modalities": outputs,
+            }
+        ]
+    }
 
 
-def test_boundary_fields_match_domain_fields() -> None:
-    assert [field.name for field in fields(ModelInfoResult)] == list(ModelInfoResponse.model_fields)
+def test_from_domain_keeps_provider_order_and_empty_list() -> None:
+    payload = ModelsInfoResponse.from_domain(
+        [ModelMetadata("first"), ModelMetadata("second")]
+    )
+    assert [entry.id for entry in payload.models] == ["first", "second"]
+    assert [entry.context_size for entry in payload.models] == [None, None]
+    assert ModelsInfoResponse.from_domain([]).model_dump(mode="json") == {"models": []}
 
 
-def test_wire_keys_are_name_and_context_size() -> None:
-    payload = ModelInfoResponse.from_domain(ModelInfoResult("detected-model", 131072))
-    assert payload.model_dump(mode="json") == {"name": "detected-model", "context_size": 131072}
+def test_boundary_model_fields_are_the_wire_keys() -> None:
+    assert list(ModelsInfoResponse.model_fields) == ["models"]
+    assert set(ModelInfoResponse.model_fields) == ENTRY_FIELDS
 
 
-def test_empty_name_is_rejected() -> None:
+def test_absent_context_size_is_serialised_as_null() -> None:
+    payload = ModelsInfoResponse.from_domain([ModelMetadata("agentic")])
+    assert payload.model_dump(mode="json") == {
+        "models": [
+            {
+                "id": "agentic",
+                "context_size": None,
+                "input_modalities": ["text"],
+                "output_modalities": ["text"],
+            }
+        ]
+    }
+
+
+def test_empty_id_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        ModelInfoResponse(name="", context_size=1)
+        ModelInfoResponse(
+            id="", context_size=1, input_modalities=["text"], output_modalities=["text"]
+        )
 
 
 def test_non_positive_context_size_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        ModelInfoResponse(name="model", context_size=0)
+        ModelInfoResponse(
+            id="model", context_size=0, input_modalities=["text"], output_modalities=["text"]
+        )
 
 
-def test_wire_payload_missing_context_size_is_rejected() -> None:
+def test_wire_payload_missing_any_field_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        ModelInfoResponse.model_validate({"name": "model"})
+        ModelInfoResponse.model_validate({"id": "model"})
     with pytest.raises(ValidationError):
-        ModelInfoResponse.model_validate({"name": "model", "ctx": 10})
+        ModelInfoResponse.model_validate({"id": "model", "ctx": 10})
+    with pytest.raises(ValidationError):
+        ModelsInfoResponse.model_validate({})
+
+
+def test_unknown_provider_keys_never_reach_the_wire() -> None:
+    payload = ModelInfoResponse.model_validate(
+        {
+            "id": "agentic",
+            "context_size": 32768,
+            "aliases": ["agentic-alias"],
+            "sidecars": ["a"],
+            "input_modalities": ["text"],
+            "output_modalities": ["text"],
+        }
+    )
+    assert payload.model_dump(mode="json") == {
+        "id": "agentic",
+        "context_size": 32768,
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+    }

@@ -19,14 +19,12 @@ from src.domain.agents import AgentConfiguration
 from src.domain.errors import (
     ConfigError,
     ModelCatalogError,
-    ModelNotFoundError,
     UnknownAgentError,
 )
 from src.presentation.http.api.routers import create_api_router
 from src.presentation.http.errors import (
     handle_config_error,
     handle_model_catalog_error,
-    handle_model_not_found,
     handle_request_validation_error,
     handle_unknown_agent_error,
 )
@@ -57,7 +55,6 @@ def create_app(
     app.exception_handler(RequestValidationError)(handle_request_validation_error)
     for error_type, handler in (
         (ModelCatalogError, handle_model_catalog_error),
-        (ModelNotFoundError, handle_model_not_found),
         (UnknownAgentError, handle_unknown_agent_error),
         (ConfigError, handle_config_error),
     ):

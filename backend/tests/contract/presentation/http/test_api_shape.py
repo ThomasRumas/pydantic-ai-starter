@@ -53,7 +53,7 @@ def test_composed_router_mounts_exactly_once_per_path() -> None:
     assert first is not second
     probe = FastAPI()
     probe.include_router(first, prefix="/api")
-    assert set(probe.openapi()["paths"]) == {"/api/agents", "/api/chat", "/api/model-info"}
+    assert set(probe.openapi()["paths"]) == {"/api/agents", "/api/chat", "/api/models-info"}
 
 
 def test_routers_declare_one_payload_mechanism_and_no_hand_built_streams() -> None:

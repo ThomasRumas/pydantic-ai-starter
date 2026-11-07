@@ -16,7 +16,7 @@ from src.infrastructure.observability.session_store import InMemorySessionMetric
 from src.presentation.http.app import create_app
 from starlette.testclient import TestClient
 
-BOUNDARY_MODELS = {"AgentNamesResponse", "ModelInfoResponse", "ErrorPayload"}
+BOUNDARY_MODELS = {"AgentNamesResponse", "ModelsInfoResponse", "ModelInfoResponse", "ErrorPayload"}
 # /chat is the documented streaming exception (http-api rule 004): the SDK adapter returns Response.
 STREAMING_PATHS = {"/chat"}
 BARE_ANNOTATIONS = {"dict", "Any", "Response"}
@@ -29,8 +29,8 @@ def _http_dir() -> Path:
 
 
 class _FixedCatalog:
-    async def find(self, settings: AgentSettings) -> ModelMetadata:
-        return ModelMetadata("detected-model", 131072)
+    async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+        return [ModelMetadata("detected-model", 131072)]
 
 
 def _app(model_catalog: ModelCatalog) -> FastAPI:
@@ -52,41 +52,61 @@ def test_agents_wire_body_is_named_by_the_boundary_model() -> None:
     assert response.json() == {"agents": ["orchestrator", "web_search", "custom_tools"]}
 
 
-def test_model_info_wire_body_carries_both_boundary_fields() -> None:
+def _models_body(model_id: str, context_size: int | None, modalities: list[str]) -> dict[str, object]:
+    return {
+        "models": [
+            {
+                "id": model_id,
+                "context_size": context_size,
+                "input_modalities": modalities,
+                "output_modalities": modalities,
+            }
+        ]
+    }
+
+
+def test_models_info_wire_body_carries_every_boundary_field() -> None:
     with TestClient(_app(_FixedCatalog())) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
     assert response.status_code == 200
-    assert response.json() == {"name": "detected-model", "context_size": 131072}
+    assert response.json() == _models_body("detected-model", 131072, ["text"])
 
 
 @given(
     name=st.text(min_size=1, max_size=24),
-    context_window=st.integers(min_value=1, max_value=10_000_000),
+    context_window=st.one_of(st.none(), st.integers(min_value=1, max_value=10_000_000)),
+    modalities=st.lists(st.text(min_size=1, max_size=8), min_size=1, max_size=3),
 )
-def test_generated_metadata_reaches_the_wire_unchanged(name: str, context_window: int) -> None:
+def test_generated_metadata_reaches_the_wire_unchanged(
+    name: str, context_window: int | None, modalities: list[str]
+) -> None:
     class Catalog:
-        async def find(self, settings: AgentSettings) -> ModelMetadata:
-            return ModelMetadata(name, context_window)
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata(name, context_window, tuple(modalities), tuple(modalities))]
 
     with TestClient(_app(Catalog())) as client:
-        response = client.get("/api/model-info")
+        response = client.get("/api/models-info")
     assert response.status_code == 200
-    assert response.json() == {"name": name, "context_size": context_window}
+    assert response.json() == _models_body(name, context_window, modalities)
 
 
 def test_openapi_declares_one_boundary_model_per_payload() -> None:
     document = _app(_FixedCatalog()).openapi()
     components = document["components"]["schemas"]
-    assert set(components) == {"AgentNamesResponse", "ModelInfoResponse"}
+    assert set(components) == {"AgentNamesResponse", "ModelsInfoResponse", "ModelInfoResponse"}
     for path, model, fields in (
         ("/api/agents", "AgentNamesResponse", {"agents"}),
-        ("/api/model-info", "ModelInfoResponse", {"name", "context_size"}),
+        ("/api/models-info", "ModelsInfoResponse", {"models"}),
     ):
         success = document["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]
         assert success["schema"] == {"$ref": f"#/components/schemas/{model}"}
         component = components[model]
         assert set(component["required"]) == fields
         assert set(component["properties"]) == fields
+    entry = components["ModelInfoResponse"]
+    entry_fields = {"id", "context_size", "input_modalities", "output_modalities"}
+    assert set(entry["required"]) == entry_fields
+    assert set(entry["properties"]) == entry_fields
 
 
 def test_routers_annotate_and_map_payloads_without_inline_models() -> None:
@@ -129,6 +149,7 @@ def test_boundary_models_are_declared_exactly_once_under_http() -> None:
     source_root = _http_dir().parents[1]
     expected_declaration = {
         "AgentNamesResponse": _http_dir() / "api" / "schemas" / "agents.py",
+        "ModelsInfoResponse": _http_dir() / "api" / "schemas" / "model_info.py",
         "ModelInfoResponse": _http_dir() / "api" / "schemas" / "model_info.py",
         "ErrorPayload": _http_dir() / "errors.py",
     }

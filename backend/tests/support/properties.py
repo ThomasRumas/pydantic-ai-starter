@@ -64,6 +64,18 @@ def delegation_events():
     return st.one_of(*(_event_for(kind) for kind in DelegationEventKind))
 
 
+def provider_json(max_leaves: int = 10) -> st.SearchStrategy[object]:
+    """Any JSON document a non-conforming provider might answer at /models."""
+
+    leaves = st.none() | st.booleans() | st.integers() | st.text(max_size=8)
+    return st.recursive(
+        leaves,
+        lambda children: st.lists(children, max_size=4)
+        | st.dictionaries(st.text(max_size=8), children, max_size=4),
+        max_leaves=max_leaves,
+    )
+
+
 def untrusted_event_kwargs():
     """Field sets broken by construction, so the domain gate has to reject each one."""
 

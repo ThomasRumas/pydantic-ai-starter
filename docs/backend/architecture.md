@@ -131,7 +131,7 @@ Expected use cases include:
 
 - prepare and run a chat session;
 - resolve settings for an agent role;
-- discover model information with configured fallback behavior;
+- discover the provider's model list;
 - delegate work to a specialist and account for its usage;
 - obtain and reset session metrics.
 
@@ -334,8 +334,8 @@ related code together until a module has more than one reason to change.
 | `src/config.py` Pydantic models | `infrastructure/config/schemas.py` |
 | `load_config` | `infrastructure/config/toml_source.py` |
 | `LayeredConfig.resolve` | `application/configuration.py` |
-| `fetch_model_info` and payload parsing | `infrastructure/model_catalog/httpx_catalog.py` |
-| model-info fallback decision | `application/model_info.py` |
+| `discover` and payload parsing | `infrastructure/model_catalog/httpx_catalog.py` |
+| model catalog listing | `application/model_info.py` |
 | `src/agents/*` builders | `infrastructure/agents/*` |
 | orchestrator delegation workflow | `application/delegation.py`, leaving SDK registration in infrastructure |
 | `DelegatedSpecialistEvent` invariants | internal domain events plus presentation stream schema |
@@ -366,15 +366,16 @@ not permission to expose either framework to application or domain code.
 ### Model Information
 
 ```text
-GET /model-info
-  -> GetModelInfo use case requests resolved orchestrator settings
-  -> ModelCatalog port queries the configured provider
-  -> use case applies the configured context-window fallback only for known
-     availability or not-found failures
-  -> presentation serializes ModelInfoResult
+GET /models-info
+  -> GetModelInfo use case resolves the orchestrator settings for api_key and base_url
+  -> ModelCatalog port lists the configured provider's /models endpoint
+  -> the adapter takes context size from meta.n_ctx, else the provider's
+     --ctx-size flag, and modalities from architecture, defaulting both
+     modality lists to text
+  -> presentation maps the list to ModelsInfoResponse
 ```
 
-The application owns fallback policy. HTTPX owns transport failure details.
+The adapter owns provider-shape defaults. HTTPX owns transport failure details.
 
 ### Delegation
 
@@ -506,7 +507,8 @@ target tree first.
    retain Pydantic for TOML validation, and move layered resolution into an
    application service. Update agent builders to consume internal settings.
 2. **Extract model information use case.** Separate HTTPX catalog access from
-   model matching and fallback policy. Keep `/model-info` contract unchanged.
+   model matching and fallback policy. Keep the model-information contract
+   unchanged.
 3. **Split HTTP composition.** Add `create_app()`, routers, dependencies, and a
    lifespan-managed composition root. Remove configuration and global store
    creation from route bodies.
