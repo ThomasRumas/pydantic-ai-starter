@@ -9,7 +9,7 @@ services:
       - "8080:8080"
 
     volumes:
-      - ./llama-config:/config:ro
+      - ./config:/config:ro
       - ./models:/models
       - llama-cache:/root/.cache
 
@@ -21,9 +21,7 @@ services:
       - --models-preset
       - /config/models.ini
       - --models-max
-      - "2"
-      - --models-memory-margin
-      - "512"
+      - "1"
       - --parallel
       - "1"
 

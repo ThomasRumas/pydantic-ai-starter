@@ -2,7 +2,7 @@
 
 - Create a Pydantic AI agent starter with observability and a stunning TUI based on Textual
 
-## Mandatory Subagent Session Recovery
+<!-- ## Mandatory Subagent Session Recovery
 
 Prevent context poisoning caused by malformed tool calls or failed tool execution. Whenever you detect that a delegated subagent has produced a malformed tool call, including but not limited to:
 - Raw XML or pseudo-tool calls in assistant text, such as `<tool_call>`, `<function=...>`, or `<parameter=...>`, instead of a native tool invocation.
@@ -38,7 +38,23 @@ You MUST apply the following recovery procedure:
 A normal task failure is not automatically a malformed-tool-call failure.
 Apply this recovery procedure specifically when tool calling is malformed, rejected, or demonstrably broken.
 For ordinary implementation errors, missing requirements, test failures, or legitimate tool results, follow the normal workflow and do not unnecessarily discard the session.
-This rule has priority over any instruction to resume or continue a failed child session.
+This rule has priority over any instruction to resume or continue a failed child session. -->
+
+## Tool Calling Rules
+
+- Use ONLY tools explicitly available in the current session.
+- NEVER invent, guess, rename, or reconstruct tool names.
+- Respect exact tool names, namespaces, prefixes, and argument schemas, especially for MCP servers and custom plugins.
+- Never assume that tools available in another session or environment are also available here.
+- Always use the native tool-calling mechanism. NEVER output tool calls as raw XML, JSON, or plain text.
+- Never manually generate `<tool_call>`, `<function=...>`, or `<parameter=...>` syntax.
+- Validate tool names and arguments against their actual definitions before calling.
+- If a tool call fails, inspect the error and reassess the available definitions before retrying.
+- Never retry with guessed tool names or undocumented parameters.
+- After two consecutive failures, stop and report the issue.
+- Never assume a tool executed successfully without receiving its result.
+- Prefer reporting an unavailable tool over fabricating an invocation.
+**Priority:** Actual runtime tool definitions always override assumptions, memories, documentation examples, and naming conventions.
 
 ## Backend
 
