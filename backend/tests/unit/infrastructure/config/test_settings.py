@@ -40,6 +40,18 @@ def test_valid_string_list_passes_through_verbatim(items: list[str]) -> None:
     assert Settings(cors_origins=items).cors_origins == items
 
 
+# `null` is a hypothesis counterexample the generator rarely redraws, so pin it deterministically.
+@pytest.mark.parametrize("raw", ["null", "true", "123", '"http://x.example"', '{"a": 1}', "garbage"])
+def test_non_list_json_values_are_rejected(raw: str, monkeypatch) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", raw)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises((SettingsError, ValidationError)):
+            get_settings()
+    finally:
+        get_settings.cache_clear()
+
+
 @given(items=st.lists(st.one_of(st.none(), st.booleans(), st.integers()), min_size=1))
 def test_non_string_items_never_reach_cors_origins(items: list[bool | int | None]) -> None:
     os.environ["CORS_ORIGINS"] = json.dumps(items)
@@ -49,6 +61,21 @@ def test_non_string_items_never_reach_cors_origins(items: list[bool | int | None
             get_settings()
     finally:
         os.environ.pop("CORS_ORIGINS", None)
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [('["https://a.example"]', ["https://a.example"]), ('json:["https://b.example"]', ["https://b.example"])],
+)
+def test_json_array_is_accepted_in_both_supported_forms(
+    raw: str, expected: list[str], monkeypatch
+) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", raw)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().cors_origins == expected
+    finally:
         get_settings.cache_clear()
 
 
