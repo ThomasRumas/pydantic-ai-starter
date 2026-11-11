@@ -3,7 +3,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { useSessionStore } from './session'
 import { SessionDatabase } from '../../services/session/session.database'
 
-type StoredSession = { id: string; title: string; messages: unknown[] }
+type StoredSession = { id: string; title: string; messages: unknown[]; model?: string }
 const stored = new Map<string, StoredSession>()
 const listFailure = { value: false }
 const updateFailure = { value: false }
@@ -131,6 +131,19 @@ describe('session store', () => {
     expect(warning).toHaveBeenCalledWith('[session persistence] hydrate failed', expect.any(Error))
     expect(warning).toHaveBeenCalledTimes(1)
     warning.mockRestore()
+  })
+
+  it('persists and rehydrates the per-session model choice', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    const session = store.createSession()
+    await store.updateSession({ ...session, model: 'model-a' })
+    expect(stored.get(session.id)?.model).toBe('model-a')
+
+    setActivePinia(createPinia())
+    const reloaded = useSessionStore()
+    await reloaded.getSessions()
+    expect(reloaded.sessions[0]?.model).toBe('model-a')
   })
 
   it('reloads a completed text-only exchange from persistence', async () => {

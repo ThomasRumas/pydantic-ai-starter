@@ -11,6 +11,7 @@ import { SessionDatabase } from '../../services/session/session.database'
 const messages = vi.hoisted(() => ({ value: [] as unknown[] }))
 const status = ref('ready')
 const error = ref<Error | undefined>()
+const fetchMock = vi.fn<() => Promise<{ ok: boolean; json: () => Promise<unknown> }>>()
 const sendMessage = vi
   .fn<({ text }: { text: string }) => Promise<void>>()
   .mockResolvedValue(undefined)
@@ -68,6 +69,11 @@ describe('ChatPanel', () => {
     vi.clearAllMocks()
     chatOptions = {}
     transportOptions = {}
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ models: [{ id: 'model-a', context_size: 8192 }, { id: 'model-b' }] }),
+    })
     await new SessionDatabase().clear()
   })
 
@@ -84,6 +90,90 @@ describe('ChatPanel', () => {
     })
 
     expect(request?.headers).toEqual({ 'x-session-id': store.activeSessionId })
+  })
+
+  it('carries the selected model in the chat transport body and the session store', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+
+    await wrapper.get('#chat-model').setValue('model-b')
+
+    expect(store.activeSession?.model).toBe('model-b')
+    const request = transportOptions.prepareSendMessagesRequest?.({
+      id: 'chat',
+      messages: [],
+      trigger: 'submit-message',
+      messageId: 'message',
+    })
+    expect(request?.body).toEqual(
+      expect.objectContaining({
+        id: 'chat',
+        trigger: 'submit-message',
+        messageId: 'message',
+        model: 'model-b',
+      }),
+    )
+  })
+
+  it('omits the model from the chat transport body when the server default is selected', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+    await wrapper.get('#chat-model').setValue('model-a')
+    await wrapper.get('#chat-model').setValue('')
+
+    expect(store.activeSession?.model).toBeUndefined()
+    const request = transportOptions.prepareSendMessagesRequest?.({
+      id: 'chat',
+      messages: [],
+      trigger: 'submit-message',
+      messageId: 'message',
+    })
+    expect(request?.body).toEqual(expect.objectContaining({ id: 'chat' }))
+    const body: { model?: unknown } | undefined = request?.body as
+      | { model?: unknown }
+      | undefined
+    expect(body?.model).toBeUndefined()
+  })
+
+  it('lists catalog ids after the server default and restores each session selection when switching', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+    const select = () => wrapper.get('#chat-model').element as HTMLSelectElement
+    expect(select().options).toHaveLength(3)
+    expect(Array.from(select().options).map((option) => option.value)).toEqual([
+      '',
+      'model-a',
+      'model-b',
+    ])
+    expect(select().value).toBe('')
+
+    await wrapper.get('#chat-model').setValue('model-a')
+    const second = store.createSession()
+    store.selectSession(first.id)
+    await nextTick()
+    expect(select().value).toBe('model-a')
+
+    store.selectSession(second.id)
+    await nextTick()
+    expect(select().value).toBe('')
+  })
+
+  it('offers only the server default after the catalog fetch fails', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('offline'))
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await nextTick()
+    expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(1)
+    expect(wrapper.get('#chat-model').findAll('option')[0]?.text()).toBe('Server default')
   })
 
   it('cleans reasoning metadata before sending chat history', () => {

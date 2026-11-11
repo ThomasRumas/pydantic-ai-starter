@@ -5,6 +5,7 @@ export type Session = {
   id: string
   title: string
   messages: UIMessage[]
+  model?: string
 }
 
 export type SessionDTO = Session
@@ -46,5 +47,10 @@ export function fromDTO(value: unknown): SessionDTO | null {
     !value.messages.every(isMessage)
   )
     return null
-  return { id: value.id, title: value.title, messages: value.messages }
+  return {
+    id: value.id,
+    title: value.title,
+    messages: value.messages,
+    ...(typeof value.model === 'string' && value.model ? { model: value.model } : {}),
+  }
 }

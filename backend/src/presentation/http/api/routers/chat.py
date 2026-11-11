@@ -23,6 +23,16 @@ from src.presentation.http.streaming.vercel import (
 )
 
 
+async def _model_override(request: Request) -> str | None:
+    """Peek the optional chat-body model choice; the SDK adapter still validates the body itself."""
+    try:
+        payload = await request.json()
+    except ValueError:
+        return None
+    model = payload.get("model") if isinstance(payload, dict) else None
+    return model if isinstance(model, str) and model else None
+
+
 def create_chat_router() -> APIRouter:
     router = APIRouter()
 
@@ -42,7 +52,11 @@ def create_chat_router() -> APIRouter:
             session_store=session_store,
             agent_builder=agent_builder,
             tracker_factory=tracker_factory,
-        ).execute(session_id, specialist_event_sink=broker.publish)
+        ).execute(
+            session_id,
+            specialist_event_sink=broker.publish,
+            model_override=await _model_override(request),
+        )
         return await DelegationVercelAIAdapter.dispatch_request(
             request,
             agent=cast(Agent[object, str], agent),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { DefaultChatTransport } from 'ai'
 import { Chat } from '@ai-sdk/vue'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Alert, AlertDescription } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
@@ -14,7 +14,7 @@ import { ArrowUp, CircleStop } from '@lucide/vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
 import { renderAssistantMarkdown } from '../../services/markdown/markdown'
 import { useSessionStore } from '../../stores/session/session'
-import type { SessionMetrics } from './dto/chat.dto'
+import type { ModelInfoDTO, ModelsInfoDTO, SessionMetrics } from './dto/chat.dto'
 import {
   applyDelegatedSpecialistEvent,
   closeDelegatedSpecialists,
@@ -35,13 +35,28 @@ const emit = defineEmits<{
   'specialist-panels': [value: DelegatedSpecialistPanelState[]]
 }>()
 const specialistPanels = ref<Record<string, DelegatedSpecialistPanelState>>({})
+const modelCatalog = ref<string[]>([])
+
+const selectedModel = computed({
+  get: () => store.activeSession?.model ?? '',
+  set: (value: string) => {
+    const session = store.activeSession
+    if (session) void store.updateSession({ ...session, model: value || undefined })
+  },
+})
 
 const chat = new Chat({
   transport: new DefaultChatTransport({
     api: `${apiOrigin}/api/chat`,
     prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => ({
       headers: store.activeSessionId ? { 'x-session-id': store.activeSessionId } : undefined,
-      body: { id, messages: cleanOutgoingChatHistory(messages), trigger, messageId },
+      body: {
+        id,
+        messages: cleanOutgoingChatHistory(messages),
+        trigger,
+        messageId,
+        model: store.activeSession?.model,
+      },
     }),
   }),
   onData: (data) => {
@@ -66,6 +81,21 @@ async function hydrate() {
   else if (chat.messages.length) store.updateMessages(chat.messages)
 }
 void hydrate()
+
+onMounted(() => {
+  void fetch(`${apiOrigin}/api/models-info`)
+    .then((response) => {
+      if (!response.ok) throw new Error('Model metadata unavailable')
+      return response.json() as Promise<ModelsInfoDTO>
+    })
+    .then((payload) => {
+      const models = Array.isArray(payload.models) ? payload.models : []
+      modelCatalog.value = models
+        .map((entry) => (entry as ModelInfoDTO).id)
+        .filter((id): id is string => typeof id === 'string' && Boolean(id))
+    })
+    .catch(() => undefined)
+})
 
 const messages = computed({
   get: () => chat.messages,
@@ -261,6 +291,20 @@ onUnmounted(() => {
         ><Button v-else type="submit" aria-label="Send message" :disabled="!input.trim()"
           >Send <ArrowUp data-icon="inline-end"
         /></Button>
+      </div>
+      <div class="flex items-center gap-2">
+        <label for="chat-model" class="text-xs text-muted-foreground">Model</label>
+        <select
+          id="chat-model"
+          v-model="selectedModel"
+          :disabled="isBusy"
+          class="h-8 max-w-64 rounded-md border border-input bg-transparent px-2 text-xs shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <option value="">Server default</option>
+          <option v-for="modelId in modelCatalog" :key="modelId" :value="modelId">
+            {{ modelId }}
+          </option>
+        </select>
       </div>
     </form>
     <p class="mt-3 text-center text-xs text-muted-foreground">

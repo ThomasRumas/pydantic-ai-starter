@@ -43,6 +43,7 @@ export const useSessionStore = defineStore('sessions', () => {
     id: session.id,
     title: session.title,
     messages: session.messages,
+    ...(session.model ? { model: session.model } : {}),
   })
 
   function createSession(): Session {

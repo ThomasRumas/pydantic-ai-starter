@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from src.application.configuration import ConfigurationResolver
 from src.application.ports import AgentBuilder, RunObserver, RunObserverFactory, SessionMetricsStore
@@ -43,8 +43,14 @@ class PrepareChatAgent:
         session_id: str | None,
         *,
         specialist_event_sink: Callable[[DelegationEvent], Awaitable[None]],
+        model_override: str | None = None,
     ) -> tuple[object, RunObserver | None]:
         plan = PrepareChat(self.configuration).execute()
+        orchestrator = (
+            replace(plan.orchestrator, model=model_override)
+            if model_override
+            else plan.orchestrator
+        )
         tracker = (
             self.tracker_factory(self.session_store.get_or_create(session_id))
             if session_id
@@ -53,18 +59,18 @@ class PrepareChatAgent:
         if tracker is not None:
             return (
                 self.agent_builder(
-                    plan.orchestrator,
+                    orchestrator,
                     web_search_settings=plan.web_search,
                     custom_tools_settings=plan.custom_tools,
                     specialist_event_sink=specialist_event_sink,
                     tracker=tracker,
-                    context_window=plan.orchestrator.context_window,
+                    context_window=orchestrator.context_window,
                 ),
                 tracker,
             )
         return (
             self.agent_builder(
-                plan.orchestrator,
+                orchestrator,
                 web_search_settings=plan.web_search,
                 custom_tools_settings=plan.custom_tools,
                 specialist_event_sink=specialist_event_sink,

@@ -4,7 +4,11 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse
+from hypothesis import given
+from hypothesis import settings as hypothesis_settings
+from hypothesis import strategies as st
 from pydantic_ai import Agent
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
@@ -129,3 +133,157 @@ def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None
             "cache_read_tokens": session.cached_tokens,
             "total_tokens": session.total_tokens,
         }
+
+
+def test_chat_body_model_override_reaches_the_builder(monkeypatch) -> None:
+    settings = AgentSettings("key", "https://provider.example/v1", "model")
+    dispatch = AsyncMock(return_value=PlainTextResponse("ok"))
+    builder_calls: list[dict] = []
+
+    class Catalog:
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata("model")]
+
+    def builder(settings: AgentSettings, **kwargs):
+        builder_calls.append({"settings": settings, **kwargs})
+        return object()
+
+    app = create_app(
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=Catalog(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+    monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            content=json.dumps(
+                {
+                    "trigger": "submit-message",
+                    "id": "conversation-1",
+                    "messages": [],
+                    "model": "selected-model",
+                }
+            ),
+        )
+
+    assert response.status_code == 200
+    call = builder_calls[0]
+    assert call["settings"].model == "selected-model"
+    assert call["settings"].api_key == "key"  # only the model was replaced
+    assert call["web_search_settings"].model == "model"
+    assert call["custom_tools_settings"].model == "model"
+    assert settings.model == "model"  # the shared startup configuration is never mutated
+    dispatch.assert_awaited_once()
+
+
+UNTRUSTED_MODEL_VALUES = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.integers(-3, 3),
+    st.floats(allow_nan=False, allow_infinity=False),
+    st.lists(st.none(), max_size=2),
+    st.dictionaries(st.text(max_size=3), st.none(), max_size=2),
+    st.just(""),
+)
+
+
+@hypothesis_settings(deadline=None, max_examples=25)
+@given(model=UNTRUSTED_MODEL_VALUES)
+def test_chat_falls_back_to_the_configured_model_for_untrusted_model_values(model: object) -> None:
+    settings = AgentSettings("key", "https://provider.example/v1", "configured")
+    builder_calls: list[dict] = []
+
+    class Catalog:
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata("model")]
+
+    def builder(settings: AgentSettings, **kwargs):
+        builder_calls.append({"settings": settings})
+        return Agent("test", name="orchestrator_agent", instructions="hi")
+
+    app = create_app(
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=Catalog(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+    body = json.dumps(
+        {
+            "trigger": "submit-message",
+            "id": "conversation-1",
+            "messages": [
+                {"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}
+            ],
+            "model": model,
+        }
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/api/chat", content=body)
+
+    assert response.status_code == 200
+    assert len(builder_calls) == 1
+    assert builder_calls[0]["settings"].model == "configured"
+
+
+def _adapter_app() -> FastAPI:
+    settings = AgentSettings("key", "https://provider.example/v1", "model")
+
+    class Catalog:
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata("model")]
+
+    return create_app(
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=Catalog(),
+        agent_builder=lambda settings, **kwargs: Agent(
+            "test", name="orchestrator_agent", instructions="hi"
+        ),
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+
+
+def test_chat_still_defers_body_validation_to_the_adapter_with_a_model_key() -> None:
+    with TestClient(_adapter_app()) as client:
+        invalid_shape = client.post(
+            "/api/chat",
+            content=json.dumps({"trigger": "submit-message", "id": "c", "model": "other"}),
+        )
+        malformed_json = client.post(
+            "/api/chat", content='{"trigger": "submit-message", "model": "other"'
+        )
+
+    assert invalid_shape.status_code == 422
+    assert invalid_shape.headers["content-type"].startswith("application/json")
+    errors = invalid_shape.json()  # the SDK adapter's own ValidationError payload: a bare list
+    assert isinstance(errors, list) and errors
+    assert any(error.get("loc") and error.get("msg") for error in errors)
+    assert malformed_json.status_code == 422
+
+
+def test_chat_stream_completes_with_extra_model_key() -> None:
+    body = json.dumps(
+        {
+            "trigger": "submit-message",
+            "id": "conversation-1",
+            "messages": [
+                {"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}
+            ],
+            "model": "other",
+        }
+    )
+
+    with TestClient(_adapter_app()) as client:
+        response = client.post("/api/chat", content=body)
+
+    assert response.status_code == 200
+    assert response.text.rstrip("\n").endswith("data: [DONE]")

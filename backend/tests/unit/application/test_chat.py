@@ -1,3 +1,4 @@
+import pytest
 from src.application.chat import PrepareChat, PrepareChatAgent
 from src.application.ports import RunObserver
 from src.domain.agents import (
@@ -65,6 +66,64 @@ def test_prepare_chat_agent_returns_the_framework_neutral_observer() -> None:
     outcome = observer.observe()
     assert isinstance(outcome, RunOutcome)
     assert outcome.session.total_tokens == 0
+
+
+@pytest.mark.parametrize("with_session", [False, True], ids=["no-session", "session"])
+def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(with_session: bool) -> None:
+    defaults = AgentSettings("key", "https://api.example/v1", "default", 64_000)
+    configuration = AgentConfiguration(defaults, {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search")})
+    calls: list[dict] = []
+
+    def builder(settings, **kwargs):
+        calls.append({"settings": settings, **kwargs})
+        return object()
+
+    async def sink(_event) -> None:
+        return None
+
+    PrepareChatAgent(
+        configuration,
+        session_store=InMemorySessionMetricsStore(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    ).execute(
+        SESSION_ID if with_session else None,
+        specialist_event_sink=sink,
+        model_override="selected-model",
+    )
+
+    assert calls[0]["settings"].model == "selected-model"
+    assert calls[0]["settings"].api_key == "key"  # only the model was replaced
+    assert calls[0]["web_search_settings"].model == "search"
+    assert calls[0]["custom_tools_settings"].model == "default"
+    if with_session:
+        assert calls[0]["context_window"] == 64_000
+    assert defaults.model == "default"  # the shared configuration object is never mutated
+
+
+@pytest.mark.parametrize("model_override", [None, ""])
+def test_prepare_chat_agent_keeps_configured_model_for_absent_override(model_override: str | None) -> None:
+    calls: list[dict] = []
+
+    def builder(settings, **kwargs):
+        calls.append({"settings": settings, **kwargs})
+        return object()
+
+    async def sink(_event) -> None:
+        return None
+
+    PrepareChatAgent(
+        AgentConfiguration(AgentSettings("key", "https://api.example/v1", "default")),
+        session_store=InMemorySessionMetricsStore(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    ).execute(
+        None,
+        specialist_event_sink=sink,
+        model_override=model_override,
+    )
+
+    assert calls[0]["settings"].model == "default"
 
 
 def test_prepare_chat_agent_observer_shares_the_stored_session_metrics() -> None:

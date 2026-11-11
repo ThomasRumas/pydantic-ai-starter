@@ -111,7 +111,7 @@ describe('App', () => {
     const wrapper = mount(App)
     await vi.waitFor(() => expect(wrapper.text()).toContain('Model: test-model'))
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock).toHaveBeenCalledWith('/api/models-info')
     expect(wrapper.get('[aria-label="Chat metadata"]').text()).toContain('Model: test-model')
     expect(wrapper.text()).toContain('Context: 8192')
