@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import ChatHeader from './ChatHeader.vue'
+import { useSessionStore } from '../../stores/session/session'
 
 type ModelInfoResponse = {
   ok: boolean
@@ -19,13 +22,17 @@ describe('ChatHeader', () => {
   enableAutoUnmount(afterEach)
 
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.unstubAllEnvs()
     vi.stubEnv('VITE_API_URL', '')
     vi.stubGlobal('fetch', fetchMock)
     fetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ models: [{ id: 'test-model', context_size: 8192 }] }),
+      json: async () => ({
+        models: [{ id: 'test-model', context_size: 8192 }],
+        active_model: 'test-model',
+      }),
     })
   })
 
@@ -94,13 +101,113 @@ describe('ChatHeader', () => {
   it('keeps valid metadata independently when another value is invalid', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ models: [{ id: 'valid-model', context_size: -1 }] }),
+      json: async () => ({
+        models: [{ id: 'valid-model', context_size: -1 }],
+        active_model: 'valid-model',
+      }),
     })
     const wrapper = mount(ChatHeader, {
       props: { metrics, navigationLocked: false },
     })
     await vi.waitFor(() => expect(wrapper.text()).toContain('Model: valid-model'))
 
+    expect(wrapper.text()).toContain('Context: Unavailable')
+  })
+
+  it('shows the active session model and its catalog context', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    await store.updateSession({ ...session, model: 'model-b' })
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { id: 'model-a', context_size: 8192 },
+          { id: 'model-b', context_size: 4096 },
+        ],
+        active_model: 'model-a',
+      }),
+    })
+
+    const wrapper = mount(ChatHeader, { props: { metrics, navigationLocked: false } })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 4096'))
+
+    expect(wrapper.text()).toContain('Model: model-b')
+  })
+
+  it('follows the active session when switching sessions', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    const second = store.createSession()
+    await store.updateSession({ ...first, model: 'model-a' })
+    await store.updateSession({ ...second, model: 'model-b' })
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { id: 'model-a', context_size: 8192 },
+          { id: 'model-b', context_size: 4096 },
+        ],
+        active_model: 'model-a',
+      }),
+    })
+
+    const wrapper = mount(ChatHeader, { props: { metrics, navigationLocked: false } })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 4096'))
+    expect(wrapper.text()).toContain('Model: model-b')
+
+    store.selectSession(first.id)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 8192'))
+    expect(wrapper.text()).toContain('Model: model-a')
+  })
+
+  it('falls back to the server default when the session model is cleared', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    await store.updateSession({ ...session, model: 'model-b' })
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { id: 'model-a', context_size: 8192 },
+          { id: 'model-b', context_size: 4096 },
+        ],
+        active_model: 'model-a',
+      }),
+    })
+
+    const wrapper = mount(ChatHeader, { props: { metrics, navigationLocked: false } })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Model: model-b'))
+
+    await store.updateSession({ ...session, model: undefined })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Model: model-a'))
+    expect(wrapper.text()).toContain('Context: 8192')
+  })
+
+  it('shows a session model the catalog does not list with an unavailable context', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    await store.updateSession({ ...session, model: 'gone-model' })
+
+    const wrapper = mount(ChatHeader, { props: { metrics, navigationLocked: false } })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await nextTick()
+
+    expect(wrapper.text()).toContain('Model: gone-model')
+    expect(wrapper.text()).toContain('Context: Unavailable')
+  })
+
+  it('keeps the session model with an unavailable context when the catalog fetch fails', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    await store.updateSession({ ...session, model: 'model-x' })
+    fetchMock.mockRejectedValueOnce(new Error('offline'))
+
+    const wrapper = mount(ChatHeader, { props: { metrics, navigationLocked: false } })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await nextTick()
+
+    expect(wrapper.text()).toContain('Model: model-x')
     expect(wrapper.text()).toContain('Context: Unavailable')
   })
 

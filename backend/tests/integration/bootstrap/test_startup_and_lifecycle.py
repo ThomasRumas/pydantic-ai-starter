@@ -40,7 +40,9 @@ def _models_body(model_id: str, context_size: int) -> dict[str, object]:
                 "input_modalities": ["text"],
                 "output_modalities": ["text"],
             }
-        ]
+        ],
+        # each provider fake below lists exactly the configured orchestrator model
+        "active_model": model_id,
     }
 
 

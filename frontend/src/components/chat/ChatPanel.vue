@@ -12,9 +12,10 @@ import { Separator } from '../ui/separator'
 import { Textarea } from '../ui/textarea'
 import { ArrowUp, CircleStop } from '@lucide/vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
+import { fetchModelCatalog } from '../../services/model-catalog/model-catalog'
 import { renderAssistantMarkdown } from '../../services/markdown/markdown'
 import { useSessionStore } from '../../stores/session/session'
-import type { ModelInfoDTO, ModelsInfoDTO, SessionMetrics } from './dto/chat.dto'
+import type { SessionMetrics } from './dto/chat.dto'
 import {
   applyDelegatedSpecialistEvent,
   closeDelegatedSpecialists,
@@ -83,16 +84,9 @@ async function hydrate() {
 void hydrate()
 
 onMounted(() => {
-  void fetch(`${apiOrigin}/api/models-info`)
-    .then((response) => {
-      if (!response.ok) throw new Error('Model metadata unavailable')
-      return response.json() as Promise<ModelsInfoDTO>
-    })
-    .then((payload) => {
-      const models = Array.isArray(payload.models) ? payload.models : []
-      modelCatalog.value = models
-        .map((entry) => (entry as ModelInfoDTO).id)
-        .filter((id): id is string => typeof id === 'string' && Boolean(id))
+  void fetchModelCatalog(apiOrigin)
+    .then((catalog) => {
+      modelCatalog.value = catalog.models.map(({ id }) => id)
     })
     .catch(() => undefined)
 })

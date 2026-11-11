@@ -17,7 +17,7 @@ from tests.support.fakes import (
 )
 
 
-def _models_body(*models: tuple[str, int | None]) -> dict[str, object]:
+def _models_body(active_model: str, *models: tuple[str, int | None]) -> dict[str, object]:
     return {
         "models": [
             {
@@ -27,7 +27,8 @@ def _models_body(*models: tuple[str, int | None]) -> dict[str, object]:
                 "output_modalities": ["text"],
             }
             for model_id, context_size in models
-        ]
+        ],
+        "active_model": active_model,
     }
 
 
@@ -37,7 +38,9 @@ def test_shared_app_seam_answers_the_public_paths() -> None:
         info = client.get("/api/models-info")
     assert agents.status_code == info.status_code == 200
     assert agents.json() == AGENT_NAMES_BODY
-    assert info.json() == _models_body((DETECTED_MODEL.name, DETECTED_MODEL.context_window))
+    assert info.json() == _models_body(
+        "configured-model", (DETECTED_MODEL.name, DETECTED_MODEL.context_window)
+    )
 
 
 def test_canned_catalog_serves_models_info_without_network() -> None:
@@ -46,7 +49,7 @@ def test_canned_catalog_serves_models_info_without_network() -> None:
     ) as client:
         info = client.get("/api/models-info")
     assert info.status_code == 200
-    assert info.json() == _models_body(("canned-model", 4096))
+    assert info.json() == _models_body("canned-model", ("canned-model", 4096))
 
 
 def test_chat_seam_dispatches_through_the_adapter(monkeypatch) -> None:

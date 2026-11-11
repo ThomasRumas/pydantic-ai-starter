@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { Plus, Wifi } from '@lucide/vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { CardHeader, CardTitle } from '../ui/card'
-import type { ModelInfoDTO, ModelsInfoDTO, SessionMetrics } from './dto/chat.dto'
+import {
+  fetchModelCatalog,
+  type ModelCatalog,
+} from '../../services/model-catalog/model-catalog'
+import { useSessionStore } from '../../stores/session/session'
+import type { SessionMetrics } from './dto/chat.dto'
 
 defineProps<{
   metrics: SessionMetrics
@@ -15,22 +20,19 @@ const emit = defineEmits<{
 }>()
 
 const apiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? ''
-const modelName = ref('Unavailable')
-const contextSize = ref<number | null>(null)
+const store = useSessionStore()
+const catalog = ref<ModelCatalog>({ models: [], activeModel: null })
 
-void fetch(`${apiOrigin}/api/models-info`)
-  .then((response) => {
-    if (!response.ok) throw new Error('Model metadata unavailable')
-    return response.json() as Promise<ModelsInfoDTO>
-  })
-  .then((payload) => {
-    const models = Array.isArray(payload.models) ? payload.models : []
-    const first = models[0] as ModelInfoDTO | undefined
-    if (typeof first?.id === 'string' && first.id) modelName.value = first.id
-    if (typeof first?.context_size === 'number' && first.context_size > 0)
-      contextSize.value = first.context_size
+void fetchModelCatalog(apiOrigin)
+  .then((loaded) => {
+    catalog.value = loaded
   })
   .catch(() => undefined)
+
+const modelId = computed(() => store.activeSession?.model || catalog.value.activeModel || null)
+const contextSize = computed(
+  () => catalog.value.models.find(({ id }) => id === modelId.value)?.contextSize ?? null,
+)
 </script>
 
 <template>
@@ -43,7 +45,7 @@ void fetch(`${apiOrigin}/api/models-info`)
         class="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground"
         aria-label="Chat metadata"
       >
-        <Badge variant="outline">Model: {{ modelName }}</Badge>
+        <Badge variant="outline">Model: {{ modelId ?? 'Unavailable' }}</Badge>
         <Badge variant="outline">Context: {{ contextSize ?? 'Unavailable' }}</Badge>
         <Badge variant="outline">Input: {{ metrics.input_tokens }}</Badge>
         <Badge variant="outline">Output: {{ metrics.output_tokens }}</Badge>

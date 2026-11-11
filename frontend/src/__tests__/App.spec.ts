@@ -94,7 +94,10 @@ describe('App', () => {
     vi.clearAllMocks()
     fetchMock.mockResolvedValue({
       ok: true,
-      json: async () => ({ models: [{ id: 'test-model', context_size: 8192 }] }),
+      json: async () => ({
+        models: [{ id: 'test-model', context_size: 8192 }],
+        active_model: 'test-model',
+      }),
     })
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -235,6 +238,31 @@ describe('App', () => {
     expect(wrapper.text()).toContain('Output: 0')
     expect(wrapper.text()).toContain('Cache read: 0')
     expect(wrapper.text()).toContain('Total: 0')
+  })
+
+  it('shows each session own model in the header badges', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { id: 'alpha', context_size: 1234 },
+          { id: 'beta', context_size: 5678 },
+        ],
+        active_model: 'alpha',
+      }),
+    })
+    const store = useSessionStore()
+    const defaultSession = store.createSession()
+    const chosenSession = store.createSession()
+    await store.updateSession({ ...chosenSession, model: 'beta' })
+
+    const wrapper = mount(App)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 5678'))
+    expect(wrapper.text()).toContain('Model: beta')
+
+    store.selectSession(defaultSession.id)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 1234'))
+    expect(wrapper.text()).toContain('Model: alpha')
   })
 
   it('renders dark extensible agent navigation with Signal active', () => {

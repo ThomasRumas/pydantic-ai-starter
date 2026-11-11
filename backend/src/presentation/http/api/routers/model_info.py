@@ -15,10 +15,10 @@ def create_model_info_router() -> APIRouter:
     async def models_info(
         configuration: ConfigurationDep, catalog: ModelCatalogDep
     ) -> ModelsInfoResponse:
-        models = await GetModelInfo(
+        result = await GetModelInfo(
             resolve_settings=ConfigurationResolver(configuration).resolve,
             catalog=catalog,
         ).execute()
-        return ModelsInfoResponse.from_domain(models)
+        return ModelsInfoResponse.from_domain(result.models, result.active_model)
 
     return router

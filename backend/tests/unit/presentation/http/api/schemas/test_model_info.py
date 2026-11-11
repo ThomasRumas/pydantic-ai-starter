@@ -11,6 +11,7 @@ from src.presentation.http.api.schemas.model_info import ModelInfoResponse, Mode
 
 MODALITIES = st.lists(st.text(min_size=1, max_size=8), min_size=1, max_size=3)
 ENTRY_FIELDS = {"id", "context_size", "input_modalities", "output_modalities"}
+ACTIVE_MODEL = "configured-model"
 
 
 @given(
@@ -27,7 +28,7 @@ def test_from_domain_carries_every_model_field(
 ) -> None:
     model = ModelMetadata(name, context_window, tuple(inputs), tuple(outputs))
 
-    payload = ModelsInfoResponse.from_domain([model])
+    payload = ModelsInfoResponse.from_domain([model], ACTIVE_MODEL)
 
     assert json.loads(payload.model_dump_json()) == {
         "models": [
@@ -37,26 +38,36 @@ def test_from_domain_carries_every_model_field(
                 "input_modalities": inputs,
                 "output_modalities": outputs,
             }
-        ]
+        ],
+        "active_model": ACTIVE_MODEL,
     }
 
 
 def test_from_domain_keeps_provider_order_and_empty_list() -> None:
     payload = ModelsInfoResponse.from_domain(
-        [ModelMetadata("first"), ModelMetadata("second")]
+        [ModelMetadata("first"), ModelMetadata("second")], ACTIVE_MODEL
     )
     assert [entry.id for entry in payload.models] == ["first", "second"]
     assert [entry.context_size for entry in payload.models] == [None, None]
-    assert ModelsInfoResponse.from_domain([]).model_dump(mode="json") == {"models": []}
+    assert ModelsInfoResponse.from_domain([], ACTIVE_MODEL).model_dump(mode="json") == {
+        "models": [],
+        "active_model": ACTIVE_MODEL,
+    }
+
+
+def test_from_domain_names_a_default_the_provider_never_listed() -> None:
+    payload = ModelsInfoResponse.from_domain([ModelMetadata("other")], "configured-default")
+    assert payload.active_model == "configured-default"
+    assert [entry.id for entry in payload.models] == ["other"]
 
 
 def test_boundary_model_fields_are_the_wire_keys() -> None:
-    assert list(ModelsInfoResponse.model_fields) == ["models"]
+    assert list(ModelsInfoResponse.model_fields) == ["models", "active_model"]
     assert set(ModelInfoResponse.model_fields) == ENTRY_FIELDS
 
 
 def test_absent_context_size_is_serialised_as_null() -> None:
-    payload = ModelsInfoResponse.from_domain([ModelMetadata("agentic")])
+    payload = ModelsInfoResponse.from_domain([ModelMetadata("agentic")], ACTIVE_MODEL)
     assert payload.model_dump(mode="json") == {
         "models": [
             {
@@ -65,7 +76,8 @@ def test_absent_context_size_is_serialised_as_null() -> None:
                 "input_modalities": ["text"],
                 "output_modalities": ["text"],
             }
-        ]
+        ],
+        "active_model": ACTIVE_MODEL,
     }
 
 
@@ -74,6 +86,11 @@ def test_empty_id_is_rejected() -> None:
         ModelInfoResponse(
             id="", context_size=1, input_modalities=["text"], output_modalities=["text"]
         )
+
+
+def test_empty_active_model_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        ModelsInfoResponse.model_validate({"models": [], "active_model": ""})
 
 
 def test_non_positive_context_size_is_rejected() -> None:
@@ -90,6 +107,8 @@ def test_wire_payload_missing_any_field_is_rejected() -> None:
         ModelInfoResponse.model_validate({"id": "model", "ctx": 10})
     with pytest.raises(ValidationError):
         ModelsInfoResponse.model_validate({})
+    with pytest.raises(ValidationError):
+        ModelsInfoResponse.model_validate({"models": []})
 
 
 def test_unknown_provider_keys_never_reach_the_wire() -> None:

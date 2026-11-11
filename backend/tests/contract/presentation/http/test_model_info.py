@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from hypothesis import given
+from hypothesis import assume, given
 from src.infrastructure.model_catalog.httpx_catalog import HttpxModelCatalog
 from starlette.testclient import TestClient
 
@@ -68,7 +68,8 @@ def test_models_info_lists_every_provider_model_in_order() -> None:
                 "input_modalities": ["audio", "text"],
                 "output_modalities": ["text"],
             },
-        ]
+        ],
+        "active_model": "configured-model",
     }
 
 
@@ -115,14 +116,31 @@ def test_an_undiscoverable_context_size_is_reported_as_null() -> None:
                 "input_modalities": ["text"],
                 "output_modalities": ["text"],
             }
-        ]
+        ],
+        "active_model": "configured-model",
     }
 
 
 def test_empty_or_unusable_provider_payload_is_an_empty_model_list() -> None:
     for payload in ({"data": []}, {"models": []}, {}, {"data": None}, {"unexpected": 1}):
         status, body = _get(payload)
-        assert (status, body) == (200, {"models": []})
+        assert (status, body) == (200, {"models": [], "active_model": "configured-model"})
+
+
+def test_active_model_names_the_configured_model_even_when_the_provider_never_lists_it() -> None:
+    status, body = _get({"data": [{"id": "other-model", "meta": {"n_ctx": 4096}}]})
+
+    assert status == 200
+    assert body["active_model"] == "configured-model"
+    assert [entry["id"] for entry in body["models"]] == ["other-model"]
+
+
+@given(payload=provider_json())
+def test_a_successful_catalog_always_names_the_configured_active_model(payload: object) -> None:
+    status, body = _get(payload)
+    assume(status == 200)
+
+    assert body["active_model"] == "configured-model"
 
 
 @given(payload=provider_json())

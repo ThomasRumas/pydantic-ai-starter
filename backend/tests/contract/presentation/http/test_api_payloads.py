@@ -61,7 +61,8 @@ def _models_body(model_id: str, context_size: int | None, modalities: list[str])
                 "input_modalities": modalities,
                 "output_modalities": modalities,
             }
-        ]
+        ],
+        "active_model": "configured-model",
     }
 
 
@@ -96,7 +97,7 @@ def test_openapi_declares_one_boundary_model_per_payload() -> None:
     assert set(components) == {"AgentNamesResponse", "ModelsInfoResponse", "ModelInfoResponse"}
     for path, model, fields in (
         ("/api/agents", "AgentNamesResponse", {"agents"}),
-        ("/api/models-info", "ModelsInfoResponse", {"models"}),
+        ("/api/models-info", "ModelsInfoResponse", {"models", "active_model"}),
     ):
         success = document["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]
         assert success["schema"] == {"$ref": f"#/components/schemas/{model}"}

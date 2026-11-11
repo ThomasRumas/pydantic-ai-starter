@@ -32,7 +32,8 @@ def test_models_info_returns_the_catalog_list_unchanged() -> None:
 
     result = asyncio.run(_use_case(catalog).execute())
 
-    assert result == DETECTED
+    assert result.models == DETECTED
+    assert result.active_model == SETTINGS.model
     assert catalog.seen == [SETTINGS]
 
 
@@ -49,7 +50,10 @@ def test_models_info_resolves_only_the_orchestrator_role() -> None:
 
 
 def test_models_info_passes_through_an_empty_catalog() -> None:
-    assert asyncio.run(_use_case(_Catalog([])).execute()) == []
+    result = asyncio.run(_use_case(_Catalog([])).execute())
+
+    assert result.models == []
+    assert result.active_model == SETTINGS.model
 
 
 def test_models_info_propagates_catalog_failure() -> None:
