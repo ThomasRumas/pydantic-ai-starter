@@ -7,6 +7,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from src.domain.model_info import ModelMetadata
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.presentation.http.api.schemas.model_info import ModelInfoResponse, ModelsInfoResponse
 
 MODALITIES = st.lists(st.text(min_size=1, max_size=8), min_size=1, max_size=3)
@@ -28,7 +29,7 @@ def test_from_domain_carries_every_model_field(
 ) -> None:
     model = ModelMetadata(name, context_window, tuple(inputs), tuple(outputs))
 
-    payload = ModelsInfoResponse.from_domain([model], ACTIVE_MODEL)
+    payload = ModelsInfoResponse.from_domain([model], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT)
 
     assert json.loads(payload.model_dump_json()) == {
         "models": [
@@ -40,34 +41,36 @@ def test_from_domain_carries_every_model_field(
             }
         ],
         "active_model": ACTIVE_MODEL,
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 
 def test_from_domain_keeps_provider_order_and_empty_list() -> None:
     payload = ModelsInfoResponse.from_domain(
-        [ModelMetadata("first"), ModelMetadata("second")], ACTIVE_MODEL
+        [ModelMetadata("first"), ModelMetadata("second")], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT
     )
     assert [entry.id for entry in payload.models] == ["first", "second"]
     assert [entry.context_size for entry in payload.models] == [None, None]
-    assert ModelsInfoResponse.from_domain([], ACTIVE_MODEL).model_dump(mode="json") == {
+    assert ModelsInfoResponse.from_domain([], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT).model_dump(mode="json") == {
         "models": [],
         "active_model": ACTIVE_MODEL,
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 
 def test_from_domain_names_a_default_the_provider_never_listed() -> None:
-    payload = ModelsInfoResponse.from_domain([ModelMetadata("other")], "configured-default")
+    payload = ModelsInfoResponse.from_domain([ModelMetadata("other")], "configured-default", MAX_UPLOAD_BYTES_DEFAULT)
     assert payload.active_model == "configured-default"
     assert [entry.id for entry in payload.models] == ["other"]
 
 
 def test_boundary_model_fields_are_the_wire_keys() -> None:
-    assert list(ModelsInfoResponse.model_fields) == ["models", "active_model"]
+    assert list(ModelsInfoResponse.model_fields) == ["models", "active_model", "max_upload_bytes"]
     assert set(ModelInfoResponse.model_fields) == ENTRY_FIELDS
 
 
 def test_absent_context_size_is_serialised_as_null() -> None:
-    payload = ModelsInfoResponse.from_domain([ModelMetadata("agentic")], ACTIVE_MODEL)
+    payload = ModelsInfoResponse.from_domain([ModelMetadata("agentic")], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT)
     assert payload.model_dump(mode="json") == {
         "models": [
             {
@@ -78,6 +81,7 @@ def test_absent_context_size_is_serialised_as_null() -> None:
             }
         ],
         "active_model": ACTIVE_MODEL,
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 
@@ -109,6 +113,12 @@ def test_wire_payload_missing_any_field_is_rejected() -> None:
         ModelsInfoResponse.model_validate({})
     with pytest.raises(ValidationError):
         ModelsInfoResponse.model_validate({"models": []})
+    with pytest.raises(ValidationError):
+        ModelsInfoResponse.model_validate(
+            {"models": [], "active_model": ACTIVE_MODEL, "max_upload_bytes": 0}
+        )
+    with pytest.raises(ValidationError):
+        ModelsInfoResponse.model_validate({"models": [], "active_model": ACTIVE_MODEL})
 
 
 def test_unknown_provider_keys_never_reach_the_wire() -> None:

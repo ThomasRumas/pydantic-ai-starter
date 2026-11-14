@@ -266,6 +266,35 @@ export function textParts(message: UIMessage | undefined): TextPart[] {
   )
 }
 
+/** The chat transport throws server response bodies verbatim; ProblemDetails payloads collapse to their human `detail` line. */
+export function chatErrorMessage(error: Error | undefined): string {
+  const message = error?.message ?? ''
+  if (message) {
+    try {
+      const problem = JSON.parse(message) as { detail?: unknown }
+      if (typeof problem.detail === 'string' && problem.detail.trim()) return problem.detail
+    } catch {
+      // Not a JSON payload; show the original message.
+    }
+  }
+  return message || 'Something went wrong. Try again.'
+}
+
+type FilePart = Extract<UIMessage['parts'][number], { type: 'file' }>
+
+function isFilePart(part: UIMessage['parts'][number]): part is FilePart {
+  return part.type === 'file' && typeof part.url === 'string' && part.url.length > 0
+}
+
+/** Prompt text plus attachment parts of a user message; tool/reasoning noise stays out of storage. */
+export function persistableUserParts(message: UIMessage): UIMessage['parts'] {
+  return message.parts.filter(
+    (part) =>
+      (part.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0) ||
+      isFilePart(part),
+  )
+}
+
 function findUserIndex(messages: UIMessage[], prompt: string): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (
@@ -296,7 +325,7 @@ export function completedExchange(
   if (!user || user.role !== 'user') return null
   const assistant = findAssistant(messages, userIndex)
   if (!assistant || assistant.role !== 'assistant') return null
-  const userParts = textParts(user)
+  const userParts = persistableUserParts(user)
   const assistantParts = textParts(assistant)
   if (!userParts.length || !assistantParts.length) return null
   return [

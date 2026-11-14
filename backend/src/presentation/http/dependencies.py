@@ -47,9 +47,14 @@ def get_tracker_factory(request: Request) -> RunObserverFactory:
     return request.app.state.tracker_factory
 
 
+def get_max_upload_bytes(request: Request) -> int:
+    return request.app.state.max_upload_bytes
+
+
 ConfigurationDep = Annotated[AgentConfiguration, Depends(get_configuration)]
 SessionStoreDep = Annotated[SessionMetricsStore, Depends(get_session_store)]
 SessionIdDep = Annotated[str | None, Depends(get_session_id)]
 ModelCatalogDep = Annotated[ModelCatalog, Depends(get_model_catalog)]
 AgentBuilderDep = Annotated[AgentBuilder, Depends(get_agent_builder)]
 RunObserverFactoryDep = Annotated[RunObserverFactory, Depends(get_tracker_factory)]
+MaxUploadBytesDep = Annotated[int, Depends(get_max_upload_bytes)]

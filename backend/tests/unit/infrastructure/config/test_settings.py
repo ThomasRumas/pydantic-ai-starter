@@ -8,6 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from pydantic_settings import SettingsError
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, Settings, get_settings
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
 
@@ -82,11 +83,35 @@ def test_json_array_is_accepted_in_both_supported_forms(
 def test_defaults_apply_when_env_unset(monkeypatch) -> None:
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
     monkeypatch.delenv("CONFIG_PATH", raising=False)
+    monkeypatch.delenv("MAX_UPLOAD_BYTES", raising=False)
     get_settings.cache_clear()
     try:
         settings = get_settings()
         assert settings.cors_origins == DEFAULT_CORS_ORIGINS
         assert settings.config_path == DEFAULT_CONFIG_PATH
+        assert settings.max_upload_bytes == MAX_UPLOAD_BYTES_DEFAULT
+    finally:
+        get_settings.cache_clear()
+
+
+@given(cap=st.integers(min_value=1, max_value=10**12))
+def test_valid_max_upload_bytes_env_value_passes_through(cap: int) -> None:
+    get_settings.cache_clear()
+    os.environ["MAX_UPLOAD_BYTES"] = str(cap)
+    try:
+        assert get_settings().max_upload_bytes == cap
+    finally:
+        os.environ.pop("MAX_UPLOAD_BYTES", None)
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "5.5", "many", "", "null", "false"])
+def test_invalid_max_upload_bytes_env_values_are_rejected(raw: str, monkeypatch) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", raw)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises((SettingsError, ValidationError)):
+            get_settings()
     finally:
         get_settings.cache_clear()
 

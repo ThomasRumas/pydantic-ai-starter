@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { UIMessage } from 'ai'
 import {
   applyDelegatedSpecialistEvent,
+  chatErrorMessage,
   closeDelegatedSpecialists,
   completedExchange,
   parseDelegatedSpecialistEvent,
@@ -200,6 +201,27 @@ describe('ChatPanel utilities', () => {
     expect(textParts(undefined)).toEqual([])
   })
 
+  it('collapses a server ProblemDetails chat error to its human detail line', () => {
+    const problem = JSON.stringify({
+      type: 'file_too_large',
+      title: 'File too large',
+      status: 413,
+      detail: 'big.mp3 exceeds the 5242880-byte upload limit',
+    })
+    expect(chatErrorMessage(new Error(problem))).toBe(
+      'big.mp3 exceeds the 5242880-byte upload limit',
+    )
+  })
+
+  it('keeps non-ProblemDetails chat error messages and the empty-message fallback', () => {
+    expect(chatErrorMessage(new Error('Failed to fetch the chat response.'))).toBe(
+      'Failed to fetch the chat response.',
+    )
+    expect(chatErrorMessage(new Error('{"detail": 42}'))).toBe('{"detail": 42}')
+    expect(chatErrorMessage(new Error(''))).toBe('Something went wrong. Try again.')
+    expect(chatErrorMessage(undefined)).toBe('Something went wrong. Try again.')
+  })
+
   it('returns the latest matching completed exchange', () => {
     const messages = [
       message('old', 'user', [{ type: 'text', text: 'prompt' }]),
@@ -242,6 +264,27 @@ describe('ChatPanel utilities', () => {
         'prompt',
       ),
     ).toBeNull()
+  })
+
+  it('keeps user file parts in the completed exchange so attachments persist', () => {
+    const filePart = {
+      type: 'file' as const,
+      url: 'data:audio/mpeg;base64,QUJD',
+      mediaType: 'audio/mpeg',
+      filename: 'a.mp3',
+    }
+    const messages = [
+      message('u', 'user', [
+        { type: 'text', text: 'look' },
+        filePart,
+        { type: 'reasoning', text: 'hidden' },
+      ]),
+      message('a', 'assistant', [{ type: 'text', text: 'seen' }]),
+    ]
+    expect(completedExchange(messages, 'look')?.[0]?.parts).toEqual([
+      { type: 'text', text: 'look' },
+      filePart,
+    ])
   })
 
   it('formats tool labels for known, unknown, and failed states', () => {

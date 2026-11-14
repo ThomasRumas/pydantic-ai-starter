@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchModelCatalog } from './model-catalog'
+import { fetchModelCatalog, uploadableMediaKinds } from './model-catalog'
 
 const fetchMock = vi.fn<() => Promise<{ ok: boolean; json: () => Promise<unknown> }>>()
 
@@ -25,6 +25,7 @@ describe('fetchModelCatalog', () => {
           'nope',
         ],
         active_model: 'a',
+        max_upload_bytes: 5242880,
       }),
     })
 
@@ -33,13 +34,61 @@ describe('fetchModelCatalog', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/models-info')
     expect(catalog).toEqual({
       models: [
-        { id: 'a', contextSize: 8192 },
-        { id: 'b', contextSize: null },
-        { id: 'c', contextSize: null },
-        { id: 'd', contextSize: null },
-        { id: 'e', contextSize: null },
+        { id: 'a', contextSize: 8192, inputModalities: [] },
+        { id: 'b', contextSize: null, inputModalities: [] },
+        { id: 'c', contextSize: null, inputModalities: [] },
+        { id: 'd', contextSize: null, inputModalities: [] },
+        { id: 'e', contextSize: null, inputModalities: [] },
       ],
       activeModel: 'a',
+      maxUploadBytes: 5242880,
+    })
+  })
+
+  it('keeps string input modalities and drops garbage entries', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { id: 'audio', input_modalities: ['text', 'audio'] },
+          { id: 'mixed', input_modalities: ['image', 42, null, '🤷'] },
+          { id: 'broken', input_modalities: 'audio' },
+          { id: 'absent' },
+        ],
+      }),
+    })
+
+    expect((await fetchModelCatalog('')).models).toEqual([
+      { id: 'audio', contextSize: null, inputModalities: ['text', 'audio'] },
+      { id: 'mixed', contextSize: null, inputModalities: ['image', '🤷'] },
+      { id: 'broken', contextSize: null, inputModalities: [] },
+      { id: 'absent', contextSize: null, inputModalities: [] },
+    ])
+  })
+
+  it.each([
+    ['missing', {}],
+    ['null', { max_upload_bytes: null }],
+    ['zero', { max_upload_bytes: 0 }],
+    ['negative', { max_upload_bytes: -1 }],
+    ['fractional', { max_upload_bytes: 1.5 }],
+    ['non-numeric', { max_upload_bytes: '5242880' }],
+  ])('treats a %s max_upload_bytes as null', async (_case, payload) => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ models: [], ...payload }) })
+
+    expect((await fetchModelCatalog('')).maxUploadBytes).toBeNull()
+  })
+
+  describe('uploadableMediaKinds', () => {
+    it.each([
+      [['text'], []],
+      [[], []],
+      [['text', 'audio'], ['audio']],
+      [['image', 'video'], ['image', 'video']],
+      [['text', 'image', 'audio', 'video'], ['image', 'audio', 'video']],
+      [['IMAGE', 'Audio', '🤷', 'video-only'], []],
+    ])('maps %j to %j', (modalities, expected) => {
+      expect(uploadableMediaKinds(modalities)).toEqual(expected)
     })
   })
 

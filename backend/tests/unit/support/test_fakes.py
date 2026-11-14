@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 from fastapi.responses import PlainTextResponse
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.presentation.http.streaming.vercel import DelegationVercelAIAdapter
 from starlette.testclient import TestClient
 
@@ -29,6 +30,7 @@ def _models_body(active_model: str, *models: tuple[str, int | None]) -> dict[str
             for model_id, context_size in models
         ],
         "active_model": active_model,
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 

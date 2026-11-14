@@ -38,6 +38,7 @@ def get_app() -> FastAPI:
         model_catalog=HttpxModelCatalog(client),
         agent_builder=build_orchestrator_agent,
         tracker_factory=lambda session: RunTracker(session=session),
+        max_upload_bytes=settings.max_upload_bytes,
     )
 
 

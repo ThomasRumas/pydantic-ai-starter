@@ -18,12 +18,15 @@ from src.application.ports import (
 from src.domain.agents import AgentConfiguration
 from src.domain.errors import (
     ConfigError,
+    FileTooLargeError,
     ModelCatalogError,
     UnknownAgentError,
 )
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.presentation.http.api.routers import create_api_router
 from src.presentation.http.errors import (
     handle_config_error,
+    handle_file_too_large_error,
     handle_model_catalog_error,
     handle_request_validation_error,
     handle_unknown_agent_error,
@@ -39,6 +42,7 @@ def create_app(
     model_catalog: ModelCatalog,
     agent_builder: AgentBuilder,
     tracker_factory: RunObserverFactory,
+    max_upload_bytes: int = MAX_UPLOAD_BYTES_DEFAULT,
 ) -> FastAPI:
     app = FastAPI(title="Pydantic AI Starter API", lifespan=lifespan)
     app.state.configuration = configuration
@@ -46,6 +50,7 @@ def create_app(
     app.state.model_catalog = model_catalog
     app.state.agent_builder = agent_builder
     app.state.tracker_factory = tracker_factory
+    app.state.max_upload_bytes = max_upload_bytes
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
@@ -57,6 +62,7 @@ def create_app(
         (ModelCatalogError, handle_model_catalog_error),
         (UnknownAgentError, handle_unknown_agent_error),
         (ConfigError, handle_config_error),
+        (FileTooLargeError, handle_file_too_large_error),
     ):
         app.exception_handler(error_type)(handler)
     app.include_router(create_api_router(), prefix="/api", tags=["api"])

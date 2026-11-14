@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
-from src.domain.errors import ConfigError, ModelCatalogError, UnknownAgentError
+from src.domain.errors import ConfigError, FileTooLargeError, ModelCatalogError, UnknownAgentError
 
 
 class ErrorPayload(BaseModel):
@@ -55,6 +55,10 @@ async def handle_unknown_agent_error(request: Request, exc: UnknownAgentError) -
 
 async def handle_config_error(request: Request, exc: ConfigError) -> JSONResponse:
     return _problem(500, "configuration_unavailable", "Configuration unavailable", str(exc))
+
+
+async def handle_file_too_large_error(request: Request, exc: FileTooLargeError) -> JSONResponse:
+    return _problem(413, "file_too_large", "File too large", str(exc))
 
 
 async def handle_request_validation_error(

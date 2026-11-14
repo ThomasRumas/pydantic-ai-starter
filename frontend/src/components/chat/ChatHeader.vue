@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 const apiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? ''
 const store = useSessionStore()
-const catalog = ref<ModelCatalog>({ models: [], activeModel: null })
+const catalog = ref<ModelCatalog>({ models: [], activeModel: null, maxUploadBytes: null })
 
 void fetchModelCatalog(apiOrigin)
   .then((loaded) => {

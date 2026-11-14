@@ -11,6 +11,7 @@ from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.errors import (
     ConfigError,
     DomainError,
+    FileTooLargeError,
     ModelCatalogError,
     UnknownAgentError,
 )
@@ -22,11 +23,12 @@ from src.presentation.http.app import create_app
 from src.presentation.http.errors import ErrorPayload
 from starlette.testclient import TestClient
 
-DOMAIN_ERRORS = (ModelCatalogError, UnknownAgentError, ConfigError)
+DOMAIN_ERRORS = (ModelCatalogError, UnknownAgentError, ConfigError, FileTooLargeError)
 EXPECTED: dict[type[DomainError], tuple[int, str, str]] = {
     ModelCatalogError: (503, "model_catalog_unavailable", "Model catalog unavailable"),
     UnknownAgentError: (400, "unknown_agent", "Unknown agent"),
     ConfigError: (500, "configuration_unavailable", "Configuration unavailable"),
+    FileTooLargeError: (413, "file_too_large", "File too large"),
 }
 
 

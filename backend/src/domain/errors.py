@@ -19,9 +19,14 @@ class ConfigError(DomainError):
     """Configuration file is missing or otherwise unusable."""
 
 
+class FileTooLargeError(DomainError):
+    """Raised when an uploaded file part exceeds the configured per-file cap."""
+
+
 __all__ = [
     "ConfigError",
     "DomainError",
+    "FileTooLargeError",
     "ModelCatalogError",
     "UnknownAgentError",
 ]

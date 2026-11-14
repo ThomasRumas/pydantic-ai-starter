@@ -8,6 +8,7 @@ import pytest
 from src.bootstrap import get_app
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.errors import ConfigError
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
 from src.infrastructure.model_catalog.httpx_catalog import HttpxModelCatalog
@@ -43,6 +44,7 @@ def _models_body(model_id: str, context_size: int) -> dict[str, object]:
         ],
         # each provider fake below lists exactly the configured orchestrator model
         "active_model": model_id,
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 

@@ -110,14 +110,15 @@ export const useSessionStore = defineStore('sessions', () => {
       return
     if (
       messages.some(
-        (message) =>
+        (message, index) =>
           message.parts.length === 0 ||
           message.parts.some(
             (part) =>
-              part.type !== 'text' ||
-              !('text' in part) ||
-              typeof part.text !== 'string' ||
-              !part.text.trim(),
+              (part.type !== 'file' || index !== 0 || typeof part.url !== 'string' || !part.url) &&
+              (part.type !== 'text' ||
+                !('text' in part) ||
+                typeof part.text !== 'string' ||
+                !part.text.trim()),
           ),
       )
     )

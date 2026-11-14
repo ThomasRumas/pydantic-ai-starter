@@ -9,9 +9,11 @@ from pydantic_ai import Agent
 from starlette.responses import Response
 
 from src.application.chat import PrepareChatAgent
+from src.application.uploads import GuardChatUploads
 from src.presentation.http.dependencies import (
     AgentBuilderDep,
     ConfigurationDep,
+    MaxUploadBytesDep,
     RunObserverFactoryDep,
     SessionIdDep,
     SessionStoreDep,
@@ -23,12 +25,15 @@ from src.presentation.http.streaming.vercel import (
 )
 
 
-async def _model_override(request: Request) -> str | None:
-    """Peek the optional chat-body model choice; the SDK adapter still validates the body itself."""
+async def _chat_payload(request: Request) -> object:
+    """Peek the chat body once (Starlette caches it); the SDK adapter still validates it itself."""
     try:
-        payload = await request.json()
+        return await request.json()
     except ValueError:
         return None
+
+
+def _model_choice(payload: object) -> str | None:
     model = payload.get("model") if isinstance(payload, dict) else None
     return model if isinstance(model, str) and model else None
 
@@ -44,9 +49,12 @@ def create_chat_router() -> APIRouter:
         session_store: SessionStoreDep,
         agent_builder: AgentBuilderDep,
         tracker_factory: RunObserverFactoryDep,
+        max_upload_bytes: MaxUploadBytesDep,
     ) -> Response:
         broker = DelegationBroker()
         request.state.delegation_broker = broker
+        payload = await _chat_payload(request)
+        GuardChatUploads(max_upload_bytes).execute(payload)
         agent, observer = PrepareChatAgent(
             configuration,
             session_store=session_store,
@@ -55,7 +63,7 @@ def create_chat_router() -> APIRouter:
         ).execute(
             session_id,
             specialist_event_sink=broker.publish,
-            model_override=await _model_override(request),
+            model_override=_model_choice(payload),
         )
         return await DelegationVercelAIAdapter.dispatch_request(
             request,

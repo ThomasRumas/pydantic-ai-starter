@@ -7,9 +7,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode
 
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -22,6 +23,7 @@ class Settings(BaseSettings):
     # `null`, so `CORS_ORIGINS=null` would silently fall back to the dev origins instead of failing.
     cors_origins: Annotated[list[str], NoDecode] = DEFAULT_CORS_ORIGINS  # env CORS_ORIGINS, json array
     config_path: Path = DEFAULT_CONFIG_PATH  # env CONFIG_PATH
+    max_upload_bytes: Annotated[int, Field(ge=1)] = MAX_UPLOAD_BYTES_DEFAULT  # env MAX_UPLOAD_BYTES
 
     @field_validator("cors_origins", mode="before")
     @classmethod

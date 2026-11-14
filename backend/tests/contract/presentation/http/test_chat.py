@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from unittest.mock import AsyncMock
 
@@ -233,7 +234,7 @@ def test_chat_falls_back_to_the_configured_model_for_untrusted_model_values(mode
     assert builder_calls[0]["settings"].model == "configured"
 
 
-def _adapter_app() -> FastAPI:
+def _adapter_app(max_upload_bytes: int = 5 * 1024 * 1024) -> FastAPI:
     settings = AgentSettings("key", "https://provider.example/v1", "model")
 
     class Catalog:
@@ -249,6 +250,7 @@ def _adapter_app() -> FastAPI:
             "test", name="orchestrator_agent", instructions="hi"
         ),
         tracker_factory=lambda session: RunTracker(session=session),
+        max_upload_bytes=max_upload_bytes,
     )
 
 
@@ -287,3 +289,107 @@ def test_chat_stream_completes_with_extra_model_key() -> None:
 
     assert response.status_code == 200
     assert response.text.rstrip("\n").endswith("data: [DONE]")
+
+
+def _file_run(file_bytes: bytes, filename: str = "clip.mp3") -> str:
+    encoded = base64.b64encode(file_bytes).decode()
+    return json.dumps(
+        {
+            "trigger": "submit-message",
+            "id": "conversation-1",
+            "messages": [
+                {
+                    "role": "user",
+                    "id": "message-1",
+                    "parts": [
+                        {"type": "text", "text": "listen"},
+                        {
+                            "type": "file",
+                            "url": f"data:audio/mpeg;base64,{encoded}",
+                            "mediaType": "audio/mpeg",
+                            "filename": filename,
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+
+
+@hypothesis_settings(deadline=None, max_examples=25)
+@given(file_bytes=st.binary(min_size=1, max_size=256), cap_slack=st.integers(-1, 8))
+def test_generated_file_parts_are_rejected_exactly_when_over_the_cap(
+    file_bytes: bytes, cap_slack: int
+) -> None:
+    max_bytes = max(len(file_bytes) + cap_slack, 1)
+    body = _file_run(file_bytes)
+
+    with TestClient(_adapter_app(max_upload_bytes=max_bytes)) as client:
+        response = client.post("/api/chat", content=body)
+
+    if len(file_bytes) <= max_bytes:
+        assert response.status_code == 200
+        assert response.text.rstrip("\n").endswith("data: [DONE]")
+    else:
+        assert response.status_code == 413
+        assert response.json() == {
+            "type": "file_too_large",
+            "title": "File too large",
+            "status": 413,
+            "detail": f"clip.mp3 exceeds the {max_bytes}-byte upload limit",
+            "errors": [],
+        }
+
+
+def test_chat_rejects_a_file_part_the_client_claimed_was_small_enough(monkeypatch) -> None:
+    dispatch = AsyncMock(return_value=PlainTextResponse("ok"))
+    monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
+    body = _file_run(b"x" * 64)
+
+    with TestClient(_adapter_app(max_upload_bytes=63)) as client:
+        response = client.post("/api/chat", content=body)
+
+    assert response.status_code == 413  # the size guard runs before dispatch, whatever the client says
+    dispatch.assert_not_awaited()
+
+
+def test_chat_size_guard_leaves_the_adapters_body_validation_contract_intact() -> None:
+    with TestClient(_adapter_app(max_upload_bytes=4)) as client:
+        remote_url_part = client.post(
+            "/api/chat",
+            content=json.dumps(
+                {
+                    "trigger": "submit-message",
+                    "id": "conversation-1",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "id": "message-1",
+                            "parts": [
+                                {"type": "file", "url": "https://provider.example/a.mp3"},
+                            ],
+                        }
+                    ],
+                }
+            ),
+        )
+        malformed_file_part = client.post(
+            "/api/chat",
+            content=json.dumps(
+                {
+                    "trigger": "submit-message",
+                    "id": "conversation-1",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "id": "message-1",
+                            "parts": [{"type": "file", "url": "data:audio/mpeg;base64,Q"}],
+                        }
+                    ],
+                }
+            ),
+        )
+
+    assert remote_url_part.status_code == 422  # unmeasurable parts stay the adapter's decision
+    assert isinstance(remote_url_part.json(), list)
+    assert malformed_file_part.status_code == 422

@@ -20,10 +20,11 @@ class ModelInfoResponse(BaseModel):
 class ModelsInfoResponse(BaseModel):
     models: list[ModelInfoResponse]
     active_model: Annotated[str, Field(min_length=1)]
+    max_upload_bytes: Annotated[int, Field(gt=0)]
 
     @classmethod
     def from_domain(
-        cls, models: Sequence[ModelMetadata], active_model: str
+        cls, models: Sequence[ModelMetadata], active_model: str, max_upload_bytes: int
     ) -> ModelsInfoResponse:
         return cls(
             models=[
@@ -36,4 +37,5 @@ class ModelsInfoResponse(BaseModel):
                 for model in models
             ],
             active_model=active_model,
+            max_upload_bytes=max_upload_bytes,
         )

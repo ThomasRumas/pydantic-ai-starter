@@ -174,6 +174,195 @@ describe('ChatPanel', () => {
     await nextTick()
     expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(1)
     expect(wrapper.get('#chat-model').findAll('option')[0]?.text()).toBe('Server default')
+    expect(uploadInput(wrapper).disabled).toBe(true)
+  })
+
+  const uploadInput = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.get('#chat-attachments').element as HTMLInputElement
+
+  async function pickFiles(wrapper: ReturnType<typeof mount>, ...files: File[]) {
+    Object.defineProperty(uploadInput(wrapper), 'files', { value: files, configurable: true })
+    await wrapper.get('#chat-attachments').trigger('change')
+  }
+
+  function mediaCatalog(entries: unknown[], extra: Record<string, unknown> = {}) {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ models: entries, ...extra }) })
+  }
+
+  it('disables the upload control while no resolved model advertises media input', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+
+    expect(uploadInput(wrapper).disabled).toBe(true)
+    await wrapper.get('#chat-model').setValue('model-b')
+    await nextTick()
+    expect(uploadInput(wrapper).disabled).toBe(true)
+  })
+
+  it('enables uploads with a per-kind accept when the selected model advertises audio input', async () => {
+    mediaCatalog([{ id: 'audio-model', input_modalities: ['text', 'audio'] }])
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(2))
+    expect(uploadInput(wrapper).disabled).toBe(true)
+
+    await wrapper.get('#chat-model').setValue('audio-model')
+    await nextTick()
+
+    expect(uploadInput(wrapper).disabled).toBe(false)
+    expect(uploadInput(wrapper).getAttribute('accept')).toBe('audio/*')
+  })
+
+  it('gates server-default uploads on the active model entry and disables text-only selections', async () => {
+    mediaCatalog(
+      [
+        { id: 'vision-model', input_modalities: ['text', 'image'] },
+        { id: 'plain-model', input_modalities: ['text'] },
+      ],
+      { active_model: 'vision-model' },
+    )
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
+    expect(uploadInput(wrapper).getAttribute('accept')).toBe('image/*')
+
+    await wrapper.get('#chat-model').setValue('plain-model')
+    await nextTick()
+    expect(uploadInput(wrapper).disabled).toBe(true)
+  })
+
+  it('rejects a pick of a disallowed kind with a message and never sends it', async () => {
+    mediaCatalog([{ id: 'audio-model', input_modalities: ['text', 'audio'] }], {
+      active_model: 'audio-model',
+    })
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
+
+    await pickFiles(wrapper, new File(['abc'], 'diagram.png', { type: 'image/png' }))
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('"diagram.png"')
+    expect(wrapper.find('button[aria-label="Remove diagram.png"]').exists()).toBe(false)
+    expect(sendMessage).not.toHaveBeenCalled()
+    await wrapper.get('textarea').setValue('hello')
+    await wrapper.get('form').trigger('submit')
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'hello' })
+  })
+
+  it('rejects an oversized pick naming the file and sends several in-cap files as data-URI parts', async () => {
+    mediaCatalog([{ id: 'audio-model', input_modalities: ['text', 'audio'] }], {
+      active_model: 'audio-model',
+      max_upload_bytes: 64,
+    })
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
+
+    await pickFiles(wrapper, new File([new Uint8Array(65)], 'big.mp3', { type: 'audio/mpeg' }))
+    expect(wrapper.get('[role="alert"]').text()).toContain('"big.mp3"')
+    expect(wrapper.get('[role="alert"]').text()).toContain('64-byte')
+    expect(sendMessage).not.toHaveBeenCalled()
+
+    await pickFiles(
+      wrapper,
+      new File([new Uint8Array(10)], 'a.mp3', { type: 'audio/mpeg' }),
+      new File([new Uint8Array(20)], 'b.mp3', { type: 'audio/mpeg' }),
+    )
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await wrapper.get('textarea').setValue('look')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+
+    const sent = sendMessage.mock.calls[0]?.[0] as unknown as {
+      text: string
+      files: { type: string; url: string; mediaType: string; filename?: string }[]
+    }
+    expect(sent.text).toBe('look')
+    expect(sent.files.map(({ filename }) => filename)).toEqual(['a.mp3', 'b.mp3'])
+    expect(sent.files[0]?.type).toBe('file')
+    expect(sent.files[0]?.url).toMatch(/^data:audio\/mpeg;base64,/)
+  })
+
+  it('skips the client size check when the catalog carries no usable cap', async () => {
+    mediaCatalog([{ id: 'audio-model', input_modalities: ['text', 'audio'] }], {
+      active_model: 'audio-model',
+      max_upload_bytes: '5242880',
+    })
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
+
+    await pickFiles(wrapper, new File([new Uint8Array(1000)], 'big.mp3', { type: 'audio/mpeg' }))
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await wrapper.get('textarea').setValue('look')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+    const sent = sendMessage.mock.calls[0]?.[0] as unknown as { files?: unknown[] }
+    expect(sent.files).toHaveLength(1)
+  })
+
+  it('clears pending attachments when the model selection changes', async () => {
+    mediaCatalog(
+      [
+        { id: 'audio-model', input_modalities: ['text', 'audio'] },
+        { id: 'text-model', input_modalities: ['text'] },
+      ],
+      { active_model: 'text-model', max_upload_bytes: 64 },
+    )
+    const store = useSessionStore()
+    await store.getSessions()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(true))
+    await store.updateSession({ ...store.activeSession!, model: 'audio-model' })
+    await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
+    await pickFiles(wrapper, new File([new Uint8Array(10)], 'a.mp3', { type: 'audio/mpeg' }))
+    await vi.waitFor(() =>
+      expect(wrapper.find('button[aria-label="Remove a.mp3"]').exists()).toBe(true),
+    )
+
+    await store.updateSession({ ...store.activeSession!, model: 'text-model' })
+    await vi.waitFor(() =>
+      expect(wrapper.find('button[aria-label="Remove a.mp3"]').exists()).toBe(false),
+    )
+    await wrapper.get('textarea').setValue('look')
+    await wrapper.get('form').trigger('submit')
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'look' })
+  })
+
+  it('renders image, audio, and filename fallback attachments in user messages', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    store.updateMessages([
+      {
+        id: 'u',
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'look' },
+          { type: 'file', url: 'data:image/png;base64,QUJD', mediaType: 'image/png', filename: 'diagram.png' },
+          { type: 'file', url: 'data:audio/mpeg;base64,QUJD', mediaType: 'audio/mpeg', filename: 'a.mp3' },
+          { type: 'file', url: 'data:application/pdf;base64,QUJD', mediaType: 'application/pdf', filename: 'report.pdf' },
+        ],
+      },
+    ] as unknown as UIMessage[])
+    messages.value = store.activeSession?.messages ?? []
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.find('[data-role="user"] img').exists()).toBe(true))
+
+    expect(wrapper.get('[data-role="user"] img').attributes('src')).toBe('data:image/png;base64,QUJD')
+    expect(wrapper.get('[data-role="user"] img').attributes('alt')).toBe('diagram.png')
+    const audio = wrapper.get('[data-role="user"] audio')
+    expect(audio.attributes('controls')).toBeDefined()
+    expect(audio.attributes('src')).toBe('data:audio/mpeg;base64,QUJD')
+    expect(wrapper.get('[data-role="user"]').text()).toContain('report.pdf')
   })
 
   it('cleans reasoning metadata before sending chat history', () => {
@@ -353,6 +542,22 @@ describe('ChatPanel', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong. Try again.')
     expect(wrapper.get('[role="alert"] button').text()).toBe('Retry')
+  })
+
+  it('shows the human detail line when a server 413 outran a missing client cap', () => {
+    error.value = new Error(
+      JSON.stringify({
+        type: 'file_too_large',
+        title: 'File too large',
+        status: 413,
+        detail: 'big.mp3 exceeds the 5242880-byte upload limit',
+      }),
+    )
+    const wrapper = mount(ChatPanel)
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('big.mp3 exceeds the 5242880-byte upload limit')
+    expect(alert.text()).not.toContain('file_too_large')
   })
 
   it('regenerates after clearing a chat error', async () => {
@@ -845,4 +1050,50 @@ describe('ChatPanel', () => {
     ])
     expect(messages.value).toEqual([])
   })
+  it('persists file parts through completion and re-renders them after reload', async () => {
+    const store = useSessionStore()
+    const session = store.createSession()
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('look')
+    await wrapper.get('form').trigger('submit')
+    messages.value = [
+      {
+        id: 'u',
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'look' },
+          {
+            type: 'file',
+            url: 'data:audio/mpeg;base64,QUJD',
+            mediaType: 'audio/mpeg',
+            filename: 'a.mp3',
+          },
+        ],
+      },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'seen' }] },
+    ]
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+
+    const stored = await new SessionDatabase().read(session.id)
+    expect(stored?.messages[0]?.parts).toEqual([
+      { type: 'text', text: 'look' },
+      { type: 'file', url: 'data:audio/mpeg;base64,QUJD', mediaType: 'audio/mpeg', filename: 'a.mp3' },
+    ])
+    wrapper.unmount()
+
+    messages.value = []
+    setActivePinia(createPinia())
+    // The mock Chat holds messages non-reactively (like a first render), so mirror ChatPanel's
+    // hydration assignment before mounting instead of relying on a post-assignment re-render.
+    messages.value = (await new SessionDatabase().read(session.id))!.messages
+    const rehydratedWrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(rehydratedWrapper.find('[data-role="user"] audio').exists()).toBe(true),
+    )
+  })
+
 })

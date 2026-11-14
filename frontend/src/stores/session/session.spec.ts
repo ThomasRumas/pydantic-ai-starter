@@ -163,6 +163,30 @@ describe('session store', () => {
     expect(reloaded.activeSession?.messages).toEqual(exchange)
   })
 
+  it('accepts user file parts in a completed exchange but rejects assistant file parts', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    store.createSession()
+    const filePart = {
+      type: 'file',
+      url: 'data:audio/mpeg;base64,QUJD',
+      mediaType: 'audio/mpeg',
+      filename: 'a.mp3',
+    }
+    store.appendCompletedExchange([
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'look' }, filePart] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'seen' }] },
+    ] as never)
+    expect(store.activeSession?.messages).toHaveLength(2)
+    expect(store.activeSession?.messages[0]?.parts).toHaveLength(2)
+
+    store.appendCompletedExchange([
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'more' }] },
+      { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: 'reply' }, filePart] },
+    ] as never)
+    expect(store.activeSession?.messages).toHaveLength(2)
+  })
+
   it('keeps completed exchange in memory when persistence fails', async () => {
     const store = useSessionStore()
     await store.getSessions()

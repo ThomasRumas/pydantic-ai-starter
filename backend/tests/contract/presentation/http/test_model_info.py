@@ -4,6 +4,7 @@ from typing import Any
 
 import httpx
 from hypothesis import assume, given
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.model_catalog.httpx_catalog import HttpxModelCatalog
 from starlette.testclient import TestClient
 
@@ -70,6 +71,7 @@ def test_models_info_lists_every_provider_model_in_order() -> None:
             },
         ],
         "active_model": "configured-model",
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 
@@ -118,13 +120,17 @@ def test_an_undiscoverable_context_size_is_reported_as_null() -> None:
             }
         ],
         "active_model": "configured-model",
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 
 def test_empty_or_unusable_provider_payload_is_an_empty_model_list() -> None:
     for payload in ({"data": []}, {"models": []}, {}, {"data": None}, {"unexpected": 1}):
         status, body = _get(payload)
-        assert (status, body) == (200, {"models": [], "active_model": "configured-model"})
+        assert (status, body) == (
+            200,
+            {"models": [], "active_model": "configured-model", "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT},
+        )
 
 
 def test_active_model_names_the_configured_model_even_when_the_provider_never_lists_it() -> None:

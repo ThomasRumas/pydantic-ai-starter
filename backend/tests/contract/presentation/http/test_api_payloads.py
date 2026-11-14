@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 from src.application.ports import ModelCatalog
 from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
+from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
@@ -63,6 +64,7 @@ def _models_body(model_id: str, context_size: int | None, modalities: list[str])
             }
         ],
         "active_model": "configured-model",
+        "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
 
 
@@ -97,7 +99,7 @@ def test_openapi_declares_one_boundary_model_per_payload() -> None:
     assert set(components) == {"AgentNamesResponse", "ModelsInfoResponse", "ModelInfoResponse"}
     for path, model, fields in (
         ("/api/agents", "AgentNamesResponse", {"agents"}),
-        ("/api/models-info", "ModelsInfoResponse", {"models", "active_model"}),
+        ("/api/models-info", "ModelsInfoResponse", {"models", "active_model", "max_upload_bytes"}),
     ):
         success = document["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]
         assert success["schema"] == {"$ref": f"#/components/schemas/{model}"}
