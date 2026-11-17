@@ -403,16 +403,20 @@ describe('ChatPanel', () => {
     })
   })
 
-  it('forwards valid session metrics received from the data stream', () => {
+  it('renders valid session metrics from the data stream in the context usage popover', async () => {
     const wrapper = mount(ChatPanel)
     chatOptions.onData?.({
       type: 'data-session-metrics',
       data: { input_tokens: 4, output_tokens: 3, cache_read_tokens: 2, total_tokens: 7 },
     })
+    await nextTick()
 
-    expect(wrapper.emitted('metrics')).toEqual([
-      [{ input_tokens: 4, output_tokens: 3, cache_read_tokens: 2, total_tokens: 7 }],
-    ])
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('Context usageUnavailable')
+    expect(details.text()).toContain('Prompt tokens4')
+    expect(details.text()).toContain('Completion3')
+    expect(details.text()).toContain('Cache read2')
+    expect(details.text()).toContain('7 / Unavailable')
   })
   it.each([
     { input_tokens: 4, output_tokens: 3, cache_read_tokens: 2 },
@@ -423,7 +427,31 @@ describe('ChatPanel', () => {
     const wrapper = mount(ChatPanel)
     chatOptions.onData?.({ type: 'data-session-metrics', data })
 
-    expect(wrapper.emitted('metrics')).toBeUndefined()
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('Prompt tokens0')
+    expect(details.text()).toContain('0 / Unavailable')
+  })
+  it('percent-scales the context ring from the catalog window and toggles its popover', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+    await wrapper.get('#chat-model').setValue('model-a')
+    chatOptions.onData?.({
+      type: 'data-session-metrics',
+      data: { input_tokens: 2000, output_tokens: 48, cache_read_tokens: 1200, total_tokens: 2048 },
+    })
+    await nextTick()
+
+    const ring = wrapper.get('[aria-controls="context-usage-popover"]')
+    expect(ring.attributes('aria-label')).toBe('Context usage 25%')
+    expect(ring.attributes('aria-expanded')).toBe('false')
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('25%')
+    expect(details.text()).toContain('2048 / 8192')
+
+    await ring.trigger('click')
+    expect(ring.attributes('aria-expanded')).toBe('true')
   })
   it('renders prompts and sends trimmed input', async () => {
     const wrapper = mount(ChatPanel)
@@ -433,7 +461,10 @@ describe('ChatPanel', () => {
   })
 
   it('hydrates an existing session and creates an empty session when needed', async () => {
+    // prior mounts hydrate async and can persist an auto-created session after their test ends
+    await new Promise((resolve) => setTimeout(resolve, 0))
     const database = new SessionDatabase()
+    await database.clear()
     await database.create({
       id: 'saved',
       title: 'Saved chat',
@@ -841,7 +872,7 @@ describe('ChatPanel', () => {
     await new SessionDatabase().create({
       id: 'transient-test',
       title: 'Transient test',
-      messages: [],
+      messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }],
     })
     const wrapper = mount(ChatPanel)
     chatOptions.onData?.({
@@ -877,34 +908,19 @@ describe('ChatPanel', () => {
     })
     await nextTick()
 
-    expect(wrapper.findAll('[data-specialist="web_search"]')).toHaveLength(0)
-    expect(wrapper.emitted('specialist-panels')).toContainEqual([
-      [
-        {
-          specialist: 'web_search',
-          invocation_id: 'first',
-          status: 'complete',
-          text: 'live research',
-          activities: [],
-          model: 'web-model',
-          context_size: 8192,
-          input_tokens: 5,
-          output_tokens: 2,
-          cache_read_tokens: 1,
-          total_tokens: 7,
-        },
-      ],
-    ])
+    expect(wrapper.findAll('[data-specialist="web_search"]')).toHaveLength(1)
+    expect(wrapper.get('[data-layout-region="specialist-aside"]').text()).toContain('live research')
     expect(messages.value).not.toContainEqual(expect.objectContaining({ id: 'live research' }))
     expect(await new SessionDatabase().read('transient-test')).toEqual({
       id: 'transient-test',
       title: 'Transient test',
-      messages: [],
+      messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }],
     })
     wrapper.unmount()
   })
 
   it('rejects malformed specialist events without changing the current snapshot', async () => {
+    messages.value = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }]
     const wrapper = mount(ChatPanel)
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
@@ -917,7 +933,6 @@ describe('ChatPanel', () => {
       },
     })
     await nextTick()
-    const snapshotsBefore = wrapper.emitted('specialist-panels')?.length
 
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
@@ -930,14 +945,14 @@ describe('ChatPanel', () => {
     })
     await nextTick()
 
-    const snapshots = wrapper.emitted('specialist-panels') ?? []
-    expect(snapshots).toHaveLength(snapshotsBefore ?? 0)
-    expect(snapshots[snapshots.length - 1]?.[0]).toMatchObject([
-      { invocation_id: 'valid', model: 'web-model', context_size: 8192 },
-    ])
+    const panels = wrapper.findAll('[data-specialist="web_search"]')
+    expect(panels).toHaveLength(1)
+    expect(panels[0]?.text()).toContain('Web search')
+    expect(panels[0]?.text()).toContain('Input: Unavailable')
   })
 
-  it('emits cancellation and clears specialist snapshots for stop and session changes', async () => {
+  it('cancels specialist panels on stop and clears them on session changes', async () => {
+    messages.value = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }]
     const store = useSessionStore()
     const first = store.createSession()
     const second = store.createSession()
@@ -959,23 +974,10 @@ describe('ChatPanel', () => {
     status.value = 'streaming'
     await nextTick()
     await wrapper.get('[aria-label="Stop generating"]').trigger('click')
-    expect(wrapper.emitted('specialist-panels')).toContainEqual([
-      [
-        {
-          specialist: 'custom_tools',
-          invocation_id: 'custom-1',
-          status: 'cancelled',
-          text: '',
-          activities: [],
-          model: 'custom-model',
-          context_size: 4096,
-          input_tokens: null,
-          output_tokens: null,
-          cache_read_tokens: null,
-          total_tokens: null,
-        },
-      ],
-    ])
+    await nextTick()
+    const aside = wrapper.get('[data-layout-region="specialist-aside"]')
+    expect(aside.text()).toContain('Custom tools')
+    expect(aside.text()).toContain('cancelled')
 
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
@@ -991,31 +993,11 @@ describe('ChatPanel', () => {
     store.selectSession(second.id)
     await nextTick()
 
-    const specialistEmits = wrapper.emitted('specialist-panels') ?? []
-    expect(specialistEmits[specialistEmits.length - 1]).toEqual([[]])
+    expect(wrapper.find('[data-layout-region="specialist-aside"]').exists()).toBe(false)
   })
 
-  it('clears the specialist snapshot when unmounted', async () => {
-    const wrapper = mount(ChatPanel)
-    chatOptions.onData?.({
-      type: 'data-delegated-specialist',
-      data: {
-        specialist: 'web_search',
-        invocation_id: 'web-1',
-        event: 'start',
-        model: 'web-model',
-        context_size: 8192,
-      },
-    })
-    await nextTick()
-
-    wrapper.unmount()
-
-    const specialistEmits = wrapper.emitted('specialist-panels') ?? []
-    expect(specialistEmits[specialistEmits.length - 1]).toEqual([[]])
-  })
-
-  it('emits repeated same-specialist invocations as separate transient panels', async () => {
+  it('renders repeated same-specialist invocations as separate transient panels', async () => {
+    messages.value = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }]
     const wrapper = mount(ChatPanel)
     for (const invocation_id of ['first', 'second']) {
       chatOptions.onData?.({
@@ -1043,12 +1025,11 @@ describe('ChatPanel', () => {
     }
     await nextTick()
 
-    const snapshots = wrapper.emitted('specialist-panels') ?? []
-    expect(snapshots[snapshots.length - 1]?.[0]).toMatchObject([
-      { invocation_id: 'first', input_tokens: 2, total_tokens: 3 },
-      { invocation_id: 'second', input_tokens: 7, total_tokens: 8 },
-    ])
-    expect(messages.value).toEqual([])
+    const aside = wrapper.get('[data-layout-region="specialist-aside"]')
+    expect(aside.findAll('[data-specialist]')).toHaveLength(2)
+    expect(aside.text()).toContain('Input: 2')
+    expect(aside.text()).toContain('Input: 7')
+    expect(JSON.stringify(messages.value)).not.toContain('web-model')
   })
   it('persists file parts through completion and re-renders them after reload', async () => {
     const store = useSessionStore()

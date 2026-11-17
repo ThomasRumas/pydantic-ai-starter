@@ -1,45 +1,64 @@
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap');
-
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(0.145 0.015 285);
-  --foreground: oklch(0.965 0.01 285);
-  --card: oklch(0.19 0.018 285);
-  --card-foreground: oklch(0.965 0.01 285);
-  --popover: oklch(0.19 0.018 285);
-  --popover-foreground: oklch(0.965 0.01 285);
-  --primary: oklch(0.75 0.14 185);
-  --primary-foreground: oklch(0.16 0.02 220);
-  --secondary: oklch(0.25 0.02 285);
-  --secondary-foreground: oklch(0.9 0.01 285);
-  --muted: oklch(0.25 0.02 285);
-  --muted-foreground: oklch(0.68 0.02 285);
-  --accent: oklch(0.28 0.025 285);
-  --accent-foreground: oklch(0.965 0.01 285);
+  /* Signal brand ramp — teal, brand-owned */
+  --brand: oklch(0.78 0.13 185);
+  --brand-bright: oklch(0.85 0.14 185);
+  --brand-deep: oklch(0.6 0.11 185);
+  --brand-ink: oklch(0.15 0.03 190);
+
+  /* cool blue-black slate neutrals (hue 240), replacing the shadcn mauve ramp */
+  --background: oklch(0.16 0.012 240);
+  --foreground: oklch(0.965 0.008 240);
+  --card: oklch(0.2 0.014 240);
+  --card-foreground: oklch(0.965 0.008 240);
+  --popover: oklch(0.21 0.015 240);
+  --popover-foreground: oklch(0.965 0.008 240);
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-ink);
+  --secondary: oklch(0.25 0.015 240);
+  --secondary-foreground: oklch(0.9 0.008 240);
+  --muted: oklch(0.25 0.015 240);
+  --muted-foreground: oklch(0.78 0.015 240);
+  --accent: oklch(0.28 0.02 240);
+  --accent-foreground: oklch(0.965 0.008 240);
   --destructive: oklch(0.65 0.2 25);
-  --border: oklch(0.3 0.02 285);
-  --input: oklch(0.3 0.02 285);
-  --ring: oklch(0.72 0.1 185);
+  --warning: oklch(0.78 0.14 85);
+  --border: oklch(0.29 0.015 240);
+  --input: oklch(0.29 0.015 240);
+  --ring: var(--brand-bright);
   --radius: 0.625rem;
-  --sidebar-background: oklch(0.11 0.018 285);
-  --sidebar-foreground: oklch(0.9 0.015 285);
-  --sidebar-primary: oklch(0.75 0.14 185);
-  --sidebar-primary-foreground: oklch(0.12 0.02 220);
-  --sidebar-accent: oklch(0.22 0.025 285);
-  --sidebar-accent-foreground: oklch(0.96 0.01 285);
-  --sidebar-border: oklch(0.25 0.02 285);
-  --sidebar-ring: oklch(0.72 0.1 185);
+  /* darker card tier: the specialist aside sits on the page without stacking light-on-light */
+  --card-sunken: oklch(0.18 0.013 240);
+  --sidebar-background: oklch(0.13 0.012 240);
+  --sidebar-foreground: oklch(0.9 0.01 240);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-ink);
+  --sidebar-accent: oklch(0.22 0.02 240);
+  --sidebar-accent-foreground: oklch(0.96 0.008 240);
+  --sidebar-border: oklch(0.25 0.015 240);
+  --sidebar-ring: var(--brand-bright);
+
+  /* material primitives */
+  --material-bg: color-mix(in oklab, var(--background) 70%, transparent);
+  --shadow-material: 0 12px 40px -8px oklch(0 0 0 / 0.5);
 }
 
 @theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    'Noto Sans', Arial, sans-serif;
+  --font-heading: var(--font-sans);
+  --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fluid: 350ms;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -49,6 +68,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -64,7 +84,6 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-heading: var(--font-sans);
 }
 
 @layer base {
@@ -78,5 +97,95 @@
   body,
   #app {
     @apply min-h-screen bg-background;
+  }
+}
+
+@layer utilities {
+  /* translucent floating chrome (headers, composer) */
+  .material {
+    background-color: var(--material-bg);
+    backdrop-filter: blur(24px) saturate(1.5);
+    -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  }
+  /* scroll-edge: content fades where it meets the floating chrome */
+  .chat-scroll [data-radix-scroll-area-viewport] {
+    mask-image: linear-gradient(to bottom, transparent, black 1rem, black calc(100% - 1rem), transparent);
+  }
+}
+
+/* micro-motion: message entrance, specialist-panel materialization, Send/Stop swap.
+   Send/Stop is out-in so the two labels can never overlap mid-transition. */
+.send-stop-enter-active,
+.send-stop-leave-active {
+  transition: opacity 150ms var(--ease-fluid);
+}
+.send-stop-enter-from,
+.send-stop-leave-to {
+  opacity: 0;
+}
+.msg-enter-active,
+.panel-enter-active {
+  transition:
+    opacity var(--duration-fluid) var(--ease-fluid),
+    transform var(--duration-fluid) var(--ease-fluid);
+}
+.msg-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.panel-enter-from {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
+.thinking-dot {
+  animation: thinking-dot 1.2s ease-in-out infinite;
+}
+.thinking-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.thinking-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes thinking-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 120ms !important;
+    transition-duration: 120ms !important;
+  }
+  /* transform-based entrances become crossfades */
+  .msg-enter-from,
+  .panel-enter-from {
+    transform: none;
+  }
+  .thinking-dot {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --material-bg: var(--background);
+  }
+  .material {
+    background-color: var(--background);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .chat-scroll [data-radix-scroll-area-viewport] {
+    mask-image: none;
   }
 }

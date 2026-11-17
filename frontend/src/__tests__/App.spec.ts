@@ -110,36 +110,29 @@ describe('App', () => {
     expect(wrapper.text()).not.toContain('You did it!')
   })
 
-  it('renders integrated header metadata and zeroed session metrics initially', async () => {
+  it('renders zeroed context usage in the composer initially', async () => {
     const wrapper = mount(App)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Model: test-model'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('0 / 8192'))
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('/api/models-info')
-    expect(wrapper.get('[aria-label="Chat metadata"]').text()).toContain('Model: test-model')
-    expect(wrapper.text()).toContain('Context: 8192')
-    expect(wrapper.text()).toContain('Input: 0')
-    expect(wrapper.text()).toContain('Output: 0')
-    expect(wrapper.text()).toContain('Cache read: 0')
-    expect(wrapper.text()).toContain('Total: 0')
+    expect(wrapper.get('[data-slot="card-title"]').text()).toContain('Signal console')
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('Context usage0%')
+    expect(details.text()).toContain('Prompt tokens0')
+    expect(details.text()).toContain('Completion0')
+    expect(details.text()).toContain('Cache read0')
+    expect(details.text()).toContain('0 / 8192')
   })
 
-  it('keeps delegated work in a responsive aside with an empty state', () => {
+  it('keeps delegated work out of the chat flow until specialists run', () => {
     const wrapper = mount(App)
-    const layout = wrapper.get('[data-layout="chat-with-specialist-aside"]')
 
-    expect(layout.classes()).toContain('lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]')
-    expect(
-      layout
-        .find('[data-layout-region="chat"]')
-        .element.nextElementSibling?.getAttribute('data-layout-region'),
-    ).toBe('specialist-aside')
-    expect(wrapper.get('[data-layout-region="specialist-aside"] [data-empty-state]').text()).toBe(
-      'No specialist work yet.',
-    )
+    expect(wrapper.get('[aria-label="AI chat console"]')).toBeTruthy()
+    expect(wrapper.find('[data-layout-region="specialist-aside"]').exists()).toBe(false)
   })
 
-  it('renders streamed delegated work outside the chat message flow', async () => {
+  it('renders streamed delegated work inline in the chat console, collapsible', async () => {
     chatState.messages.value = [
       { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Research this' }] },
     ]
@@ -177,19 +170,26 @@ describe('App', () => {
     })
     await nextTick()
 
-    const aside = wrapper.get('[data-layout-region="specialist-aside"]')
+    const chat = wrapper.get('[data-layout-region="chat"]')
+    const aside = chat.get('[data-layout-region="specialist-aside"]')
     const specialist = aside.get('[data-specialist="web_search"]')
+    expect(aside.attributes('aria-label')).toBe('Delegated specialist work')
+    expect(aside.text()).toContain('Web search')
+    expect(aside.text()).not.toContain('Delegated work')
+    expect(aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded')).toBe('false')
     expect(specialist.text()).toContain('Live research')
-    expect(specialist.text()).toContain('Model: specialist-model')
-    expect(specialist.text()).toContain('Context: 16384')
     expect(specialist.text()).toContain('Input: 12')
     expect(specialist.text()).toContain('Output: 8')
     expect(specialist.text()).toContain('Cache read: 4')
-    expect(specialist.text()).toContain('Total: 20')
-    expect(
-      wrapper.get('[data-layout-region="chat"] [aria-label="Conversation"]').text(),
-    ).not.toContain('Live research')
+    expect(specialist.text()).not.toContain('Model:')
+    expect(specialist.text()).not.toContain('Context:')
+    expect(chat.get('[aria-label="Conversation"]').text()).toContain('Live research')
     expect(wrapper.text()).toContain('Research this')
+
+    await aside.get('button[aria-controls="delegated-work-panels"]').trigger('click')
+    expect(
+      aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded'),
+    ).toBe('true')
   })
 
   it('keeps safe metadata values when model metadata fetch fails', async () => {
@@ -197,50 +197,54 @@ describe('App', () => {
     const wrapper = mount(App)
     await nextTick()
 
-    expect(wrapper.text()).toContain('Model: Unavailable')
-    expect(wrapper.text()).toContain('Context: Unavailable')
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('Context usageUnavailable')
+    expect(details.text()).toContain('/ Unavailable')
     expect(wrapper.get('[aria-label="Send message"]')).toBeTruthy()
   })
 
-  it('updates header metrics from the chat data stream', async () => {
+  it('updates composer context usage from the chat data stream', async () => {
     const wrapper = mount(App)
-    await nextTick()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('0 / 8192'))
     chatOptions.onData?.({
       type: 'data-session-metrics',
       data: { input_tokens: 12, output_tokens: 8, cache_read_tokens: 4, total_tokens: 20 },
     })
     await nextTick()
 
-    expect(wrapper.text()).toContain('Input: 12')
-    expect(wrapper.text()).toContain('Output: 8')
-    expect(wrapper.text()).toContain('Cache read: 4')
-    expect(wrapper.text()).toContain('Total: 20')
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('Prompt tokens12')
+    expect(details.text()).toContain('Completion8')
+    expect(details.text()).toContain('Cache read4')
+    expect(details.text()).toContain('20 / 8192')
   })
 
-  it('resets cumulative header metrics when the active session changes', async () => {
+  it('resets cumulative context usage when the active session changes', async () => {
     const store = useSessionStore()
     const first = store.createSession()
     const second = store.createSession()
     store.selectSession(first.id)
     const wrapper = mount(App)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Prompt tokens0'))
 
     chatOptions.onData?.({
       type: 'data-session-metrics',
       data: { input_tokens: 12, output_tokens: 8, cache_read_tokens: 4, total_tokens: 20 },
     })
     await nextTick()
-    expect(wrapper.text()).toContain('Input: 12')
+    expect(wrapper.text()).toContain('Prompt tokens12')
 
     store.selectSession(second.id)
     await nextTick()
 
-    expect(wrapper.text()).toContain('Input: 0')
-    expect(wrapper.text()).toContain('Output: 0')
-    expect(wrapper.text()).toContain('Cache read: 0')
-    expect(wrapper.text()).toContain('Total: 0')
+    const details = wrapper.get('[aria-label="Chat metadata"]')
+    expect(details.text()).toContain('Prompt tokens0')
+    expect(details.text()).toContain('Completion0')
+    expect(details.text()).toContain('Cache read0')
+    expect(details.text()).toContain('0 / 8192')
   })
 
-  it('shows each session own model in the header badges', async () => {
+  it('reflects each session own model in the composer model selector', async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -257,21 +261,20 @@ describe('App', () => {
     await store.updateSession({ ...chosenSession, model: 'beta' })
 
     const wrapper = mount(App)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 5678'))
-    expect(wrapper.text()).toContain('Model: beta')
+    const select = () => wrapper.get('#chat-model').element as HTMLSelectElement
+    await vi.waitFor(() => expect(select().value).toBe('beta'))
 
     store.selectSession(defaultSession.id)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Context: 1234'))
-    expect(wrapper.text()).toContain('Model: alpha')
+    await vi.waitFor(() => expect(select().value).toBe(''))
   })
 
-  it('renders dark extensible agent navigation with Signal active', () => {
+  it('renders dark extensible agent navigation without an agent list', async () => {
     const wrapper = mount(App)
     expect(wrapper.get('[data-theme="dark"]')).toBeTruthy()
     expect(wrapper.get('[aria-label="Agent navigation"]')).toBeTruthy()
-    expect(wrapper.text()).toContain('Agents')
     expect(wrapper.text()).toContain('Signal')
-    expect(wrapper.get('[data-active="true"]')).toBeTruthy()
+    expect(wrapper.text()).not.toContain('Agents')
+    await vi.waitFor(() => expect(wrapper.get('[data-active="true"]')).toBeTruthy())
     expect(wrapper.get('[data-slot="sidebar-trigger"]')).toBeTruthy()
   })
 
@@ -290,17 +293,17 @@ describe('App', () => {
     expect(chatState.messages.value).toEqual([])
   })
 
-  it('keeps Signal discoverable when the sidebar collapses to icons', async () => {
+  it('keeps the active session discoverable when the sidebar collapses to icons', async () => {
     const wrapper = mount(App)
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-sidebar="menu-button"][data-active="true"]')).toBeTruthy(),
+    )
     const trigger = wrapper.get('[data-slot="sidebar-trigger"]')
 
     await trigger.trigger('click')
 
     expect(wrapper.get('[data-slot="sidebar"]').attributes('data-state')).toBe('collapsed')
     expect(wrapper.get('[data-sidebar="menu-button"][data-active="true"]')).toBeTruthy()
-    expect(
-      wrapper.get('[data-sidebar="menu-button"][data-active="true"]').attributes('aria-label'),
-    ).toBe('Signal')
   })
 
   it('does not send whitespace-only input and sends a real message', async () => {
@@ -323,12 +326,10 @@ describe('App', () => {
     expect(wrapper.text()).toContain('Hello back')
   })
 
-  it('populates the composer from prompt suggestions', async () => {
+  it('sends the example prompt straight from the empty-state chips', async () => {
     const wrapper = mount(App)
     await wrapper.get('[aria-label="Example prompts"] button').trigger('click')
-    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toContain(
-      'complex problem',
-    )
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'Help me think through a complex problem' })
   })
 
   it('uses same-origin chat when no API origin is configured', () => {
@@ -450,7 +451,7 @@ describe('App', () => {
     const wrapper = mount(App)
     expect(wrapper.get('[aria-label="Stop generating"]')).toBeTruthy()
     expect(wrapper.get('[role="status"]').text()).toContain('Signal is thinking')
-    expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('textarea').attributes('disabled')).toBeUndefined()
     await wrapper.get('[aria-label="Stop generating"]').trigger('click')
     expect(stop).toHaveBeenCalled()
   })
@@ -549,10 +550,10 @@ describe('App', () => {
     expect(clearError).toHaveBeenCalledTimes(2)
   })
 
-  it.each(['submitted', 'streaming'] as const)('disables duplicate actions while %s', (status) => {
+  it.each(['submitted', 'streaming'] as const)('keeps the composer live while %s', (status) => {
     chatState.status.value = status
     const wrapper = mount(App)
-    expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('textarea').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[aria-label="Stop generating"]')).toBeTruthy()
   })
 
@@ -570,7 +571,7 @@ describe('App', () => {
       await nextTick()
       const controls = wrapper.findAll('[aria-label="Start a new chat"], [aria-label^="Select "]')
 
-      expect(controls).toHaveLength(4)
+      expect(controls).toHaveLength(3)
       expect(controls.every((control) => control.attributes('disabled') !== undefined)).toBe(true)
       expect(wrapper.get('[aria-label="Stop generating"]')).toBeTruthy()
 
@@ -611,7 +612,7 @@ describe('App', () => {
 
     const controls = wrapper.findAll('[aria-label="Start a new chat"], [aria-label^="Select "]')
     expect(controls.every((control) => control.attributes('disabled') === undefined)).toBe(true)
-    await controls[0]?.trigger('click')
+    await wrapper.get('[aria-label="Start a new chat"]').trigger('click')
     expect(createSession).toHaveBeenCalledTimes(1)
   })
 

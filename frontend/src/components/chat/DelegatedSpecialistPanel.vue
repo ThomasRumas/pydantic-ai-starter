@@ -2,7 +2,12 @@
 import { ref, watch } from 'vue'
 import { Badge } from '../ui/badge'
 import { renderAssistantMarkdown } from '../../services/markdown/markdown'
-import { toolLabel, type DelegatedSpecialistPanel, type ToolPart } from './ChatPanel.utils'
+import {
+  specialistLabel,
+  toolLabel,
+  type DelegatedSpecialistPanel,
+  type ToolPart,
+} from './ChatPanel.utils'
 
 const props = defineProps<{ panel: DelegatedSpecialistPanel }>()
 const isOpen = ref(props.panel.status === 'active')
@@ -13,10 +18,6 @@ watch(
     isOpen.value = status === 'active'
   },
 )
-
-function specialistLabel(name: DelegatedSpecialistPanel['specialist']): string {
-  return name === 'web_search' ? 'Web search specialist' : 'Custom tools specialist'
-}
 
 function onToggle(event: Event) {
   isOpen.value = (event.currentTarget as HTMLDetailsElement).open
@@ -31,21 +32,21 @@ function onToggle(event: Event) {
     @toggle="onToggle"
   >
     <summary class="flex cursor-pointer list-none items-center justify-between gap-3 font-medium">
-      <span>{{ specialistLabel(panel.specialist) }}</span>
+      <span class="flex min-w-0 flex-wrap items-center gap-2"
+        ><span>{{ specialistLabel(panel.specialist) }}</span
+        ><span
+          class="flex flex-wrap gap-2 text-xs font-normal text-muted-foreground"
+          aria-label="Specialist metadata"
+          ><Badge variant="outline">Input: {{ panel.input_tokens ?? 'Unavailable' }}</Badge
+          ><Badge variant="outline">Output: {{ panel.output_tokens ?? 'Unavailable' }}</Badge
+          ><Badge variant="outline"
+            >Cache read: {{ panel.cache_read_tokens ?? 'Unavailable' }}</Badge
+          ></span
+        ></span
+      >
       <Badge variant="outline" :data-status="panel.status">{{ panel.status }}</Badge>
     </summary>
     <div class="mt-3 flex flex-col gap-2 border-t pt-3" data-specialist-content>
-      <div
-        class="flex flex-wrap gap-2 text-xs text-muted-foreground"
-        aria-label="Specialist metadata"
-      >
-        <Badge variant="outline">Model: {{ panel.model ?? 'Unavailable' }}</Badge>
-        <Badge variant="outline">Context: {{ panel.context_size ?? 'Unavailable' }}</Badge>
-        <Badge variant="outline">Input: {{ panel.input_tokens ?? 'Unavailable' }}</Badge>
-        <Badge variant="outline">Output: {{ panel.output_tokens ?? 'Unavailable' }}</Badge>
-        <Badge variant="outline">Cache read: {{ panel.cache_read_tokens ?? 'Unavailable' }}</Badge>
-        <Badge variant="outline">Total: {{ panel.total_tokens ?? 'Unavailable' }}</Badge>
-      </div>
       <div v-if="panel.text" v-html="renderAssistantMarkdown(panel.text)" />
       <Badge
         v-for="activity in panel.activities"

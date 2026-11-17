@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { DefaultChatTransport, type FileUIPart } from 'ai'
 import { Chat } from '@ai-sdk/vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type ComponentPublicInstance,
+} from 'vue'
 import { Alert, AlertDescription } from '../ui/alert'
-import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { CardContent, CardFooter } from '../ui/card'
 import { ScrollArea } from '../ui/scroll-area'
-import { Separator } from '../ui/separator'
 import { Textarea } from '../ui/textarea'
-import { ArrowUp, CircleStop, Paperclip, X } from '@lucide/vue'
+import { ArrowUp, Paperclip, Plus, Square, X } from '@lucide/vue'
+import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
 import {
   fetchModelCatalog,
@@ -28,6 +35,7 @@ import {
   completedExchange,
   parseDelegatedSpecialistEvent,
   parseSessionMetrics,
+  shouldStayPinned,
   toolLabel,
   type DelegatedSpecialistPanel as DelegatedSpecialistPanelState,
   type ToolPart,
@@ -38,14 +46,23 @@ const input = ref('')
 const apiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? ''
 const emit = defineEmits<{
   busy: [value: boolean]
-  metrics: [value: SessionMetrics]
-  'specialist-panels': [value: DelegatedSpecialistPanelState[]]
 }>()
+const sessionMetrics = ref<SessionMetrics>({
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  total_tokens: 0,
+})
+const contextOpen = ref(false)
 const specialistPanels = ref<Record<string, DelegatedSpecialistPanelState>>({})
+const specialistPanelList = computed(() => Object.values(specialistPanels.value))
+// Completed runs stay pinned to the user message that started them, for the current chat only.
+const panelHistory = ref<Record<string, DelegatedSpecialistPanelState[]>>({})
 const catalog = ref<ModelCatalog>({ models: [], activeModel: null, maxUploadBytes: null })
 const pendingFiles = ref<File[]>([])
 const uploadError = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+const scrollArea = ref<ComponentPublicInstance | null>(null)
 
 const selectedModel = computed({
   get: () => store.activeSession?.model ?? '',
@@ -72,7 +89,7 @@ const chat = new Chat({
   onData: (data) => {
     if (data.type === 'data-session-metrics') {
       const metrics = parseSessionMetrics(data.data)
-      if (metrics) emit('metrics', metrics)
+      if (metrics) sessionMetrics.value = metrics
       return
     }
     if (data.type !== 'data-delegated-specialist') return
@@ -108,9 +125,50 @@ const uploadableKinds = computed<MediaKind[]>(() => {
 const uploadAccept = computed(() => uploadableKinds.value.map((kind) => `${kind}/*`).join(','))
 const uploadsAvailable = computed(() => uploadableKinds.value.length > 0)
 
+const contextSize = computed(
+  () =>
+    catalog.value.models.find(({ id }) => id === (selectedModel.value || catalog.value.activeModel))
+      ?.contextSize ?? null,
+)
+const contextRate = computed(() =>
+  contextSize.value ? Math.min(sessionMetrics.value.total_tokens / contextSize.value, 1) : 0,
+)
+const contextLabel = computed(() =>
+  contextSize.value === null
+    ? 'Unavailable'
+    : `${(contextRate.value * 100).toFixed(1).replace(/\.0$/, '')}%`,
+)
+// traffic-light tone: calm brand teal, then warning, then destructive as the window fills up
+const usageTone = computed(() =>
+  contextSize.value === null
+    ? 'text-muted-foreground'
+    : contextRate.value >= 0.85
+      ? 'text-destructive'
+      : contextRate.value >= 0.5
+        ? 'text-warning'
+        : 'text-primary',
+)
+
+const previewUrls = ref<Record<string, string>>({})
+function revokePreviews() {
+  if (typeof URL.revokeObjectURL !== 'function') return
+  for (const url of Object.values(previewUrls.value)) URL.revokeObjectURL(url)
+}
+
 function clearPendingFiles() {
+  revokePreviews()
+  previewUrls.value = {}
   pendingFiles.value = []
   if (fileInput.value) fileInput.value.value = ''
+}
+
+function removePendingFile(file: File) {
+  const url = previewUrls.value[file.name]
+  if (url !== undefined) {
+    if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url)
+    delete previewUrls.value[file.name]
+  }
+  pendingFiles.value = pendingFiles.value.filter((pending) => pending !== file)
 }
 
 function mediaKindOf(file: File): MediaKind | null {
@@ -141,6 +199,12 @@ function onFilesPicked(event: Event) {
       return
     }
   }
+  revokePreviews()
+  const previews: Record<string, string> = {}
+  for (const file of files)
+    if (file.type.startsWith('image/') && typeof URL.createObjectURL === 'function')
+      previews[file.name] = URL.createObjectURL(file)
+  previewUrls.value = previews
   pendingFiles.value = files
 }
 
@@ -170,10 +234,45 @@ const status = computed(() => chat.status)
 const error = computed(() => chat.error)
 const isBusy = computed(() => status.value === 'submitted' || status.value === 'streaming')
 
-watch(specialistPanels, (panels) => emit('specialist-panels', Object.values(panels)), {
-  deep: true,
-  immediate: true,
-})
+function lastUserMessageId(): string | null {
+  for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
+    const message = chat.messages[i]
+    if (message?.role === 'user') return message.id
+  }
+  return null
+}
+
+function closeSpecialistRun(userMessageId?: string) {
+  const id = userMessageId ?? lastUserMessageId()
+  const panels = Object.values(specialistPanels.value)
+  if (id && panels.length) panelHistory.value = { ...panelHistory.value, [id]: panels }
+  specialistPanels.value = {}
+}
+
+function panelsFor(messageId: string): DelegatedSpecialistPanelState[] {
+  return panelHistory.value[messageId] ?? []
+}
+
+const currentRunPromptId = computed(() =>
+  specialistPanelList.value.length ? lastUserMessageId() : null,
+)
+
+function chatViewport(): HTMLElement | null {
+  const root = scrollArea.value?.$el
+  if (!(root instanceof HTMLElement)) return null
+  return root.querySelector('[data-radix-scroll-area-viewport]')
+}
+
+function scrollToEnd() {
+  const viewport = chatViewport()
+  if (viewport) viewport.scrollTop = viewport.scrollHeight
+}
+
+function autoScrollToEnd() {
+  const viewport = chatViewport()
+  // measured before the DOM updates, so it reflects where the user last was
+  if (viewport && shouldStayPinned(viewport, 80)) void nextTick(scrollToEnd)
+}
 
 watch(
   () => store.activeSessionId,
@@ -185,9 +284,18 @@ watch(
     input.value = ''
     pendingExchange = null
     exchangeInFlight = false
+    sessionMetrics.value = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      total_tokens: 0,
+    }
+    contextOpen.value = false
     specialistPanels.value = {}
+    panelHistory.value = {}
     clearPendingFiles()
     uploadError.value = ''
+    void nextTick(scrollToEnd)
   },
 )
 watch(selectedModel, () => {
@@ -196,7 +304,10 @@ watch(selectedModel, () => {
 })
 watch(
   () => chat.messages,
-  (value) => store.updateMessages(value),
+  (value) => {
+    store.updateMessages(value)
+    autoScrollToEnd()
+  },
   { deep: true },
 )
 watch(isBusy, (value) => emit('busy', value), { immediate: true })
@@ -215,6 +326,7 @@ watch(status, async (value, previous) => {
   const exchange = completedExchange(chat.messages, pending.prompt)
   pendingExchange = null
   exchangeInFlight = false
+  closeSpecialistRun(exchange?.[0]?.id)
   if (exchange) {
     const sessionId = pending.sessionId
     store.appendCompletedExchange(exchange)
@@ -227,6 +339,7 @@ watch(status, async (value, previous) => {
 function stopGenerating() {
   chat.stop()
   specialistPanels.value = closeDelegatedSpecialists(specialistPanels.value)
+  closeSpecialistRun()
   pendingExchange = null
   exchangeInFlight = false
   emit('busy', false)
@@ -238,7 +351,7 @@ async function submitMessage() {
   const attachments = [...pendingFiles.value]
   input.value = ''
   clearPendingFiles()
-  specialistPanels.value = {}
+  closeSpecialistRun()
   pendingExchange = store.activeSessionId ? { sessionId: store.activeSessionId, prompt } : null
   exchangeInFlight = true
   const files = attachments.length
@@ -246,13 +359,16 @@ async function submitMessage() {
     : undefined
   await chat.sendMessage(files ? { text: prompt, files } : { text: prompt })
 }
+function useExamplePrompt(prompt: string) {
+  input.value = prompt
+  void submitMessage()
+}
 async function retryMessage() {
   chat.clearError()
   await chat.regenerate()
 }
 onUnmounted(() => {
   specialistPanels.value = {}
-  emit('specialist-panels', [])
   pendingExchange = null
   exchangeInFlight = false
 })
@@ -262,10 +378,10 @@ onUnmounted(() => {
   <CardContent class="flex min-h-0 flex-1 flex-col p-0">
     <div
       v-if="messages.length === 0"
-      class="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center sm:px-8"
+      class="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-5 py-10 text-center sm:px-8"
     >
       <p class="text-xs font-medium uppercase tracking-widest text-primary">Ready when you are</p>
-      <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">
+      <h1 class="text-3xl leading-[1.05] font-semibold tracking-tight sm:text-4xl">
         Ask anything.<br /><em class="text-muted-foreground">Make it useful.</em>
       </h1>
       <p class="max-w-md text-sm text-muted-foreground">
@@ -273,36 +389,35 @@ onUnmounted(() => {
       </p>
       <div class="flex w-full max-w-lg flex-col gap-2 sm:flex-row" aria-label="Example prompts">
         <Button
-          variant="outline"
-          class="flex-1 justify-between"
+          variant="ghost"
+          class="flex-1 justify-between rounded-full border border-border/60"
           type="button"
-          @click="input = 'Help me think through a complex problem'"
+          @click="useExamplePrompt('Help me think through a complex problem')"
           >Think through a problem <ArrowUp
         /></Button>
         <Button
-          variant="outline"
-          class="flex-1 justify-between"
+          variant="ghost"
+          class="flex-1 justify-between rounded-full border border-border/60"
           type="button"
-          @click="input = 'Help me find the latest information'"
+          @click="useExamplePrompt('Help me find the latest information')"
           >Find latest information <ArrowUp
         /></Button>
       </div>
     </div>
-    <ScrollArea v-else class="min-h-0 flex-1" aria-label="Conversation"
-      ><div class="flex flex-col gap-6 p-5 sm:p-8">
-        <article
-          v-for="message in messages"
-          :key="message.id"
-          class="flex gap-3"
-          :data-role="message.role"
-        >
-          <Avatar class="mt-0.5"
-            ><AvatarFallback>{{ message.role === 'user' ? 'Y' : 'S' }}</AvatarFallback></Avatar
+    <ScrollArea v-else ref="scrollArea" class="chat-scroll min-h-0 flex-1" aria-label="Conversation"
+      ><TransitionGroup tag="div" name="msg" class="flex flex-col gap-6 p-5 sm:p-8">
+        <div v-for="message in messages" :key="message.id" class="flex flex-col gap-4">
+          <article
+            :data-role="message.role"
+            :class="message.role === 'user' ? 'flex justify-end' : 'flex'"
           >
-          <div class="min-w-0 flex-1">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">
-              {{ message.role === 'user' ? 'You' : 'Signal' }}
-            </p>
+            <div
+              :class="
+                message.role === 'user'
+                  ? 'max-w-[85%] min-w-0 rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3'
+                  : 'min-w-0 flex-1'
+              "
+            >
             <div class="flex flex-col gap-2 text-sm leading-6">
               <template
                 v-for="(part, partIndex) in message.parts"
@@ -345,12 +460,25 @@ onUnmounted(() => {
                 ></template
               >
             </div>
-          </div>
-        </article>
-        <div v-if="isBusy" class="text-sm text-muted-foreground" role="status">
-          Signal is thinking…
+            </div>
+          </article>
+          <DelegatedSpecialistAside
+            v-if="panelsFor(message.id).length"
+            :panels="panelsFor(message.id)"
+          />
+          <DelegatedSpecialistAside
+            v-else-if="message.id === currentRunPromptId"
+            :panels="specialistPanelList"
+          />
         </div>
-      </div></ScrollArea
+        <div v-if="isBusy" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          Signal is thinking<span class="flex gap-1" aria-hidden="true"
+            ><span class="thinking-dot size-1.5 rounded-full bg-current" /><span
+              class="thinking-dot size-1.5 rounded-full bg-current" /><span
+              class="thinking-dot size-1.5 rounded-full bg-current"
+          /></span>
+        </div>
+      </TransitionGroup></ScrollArea
     >
     <Alert v-if="error" variant="destructive" class="mx-5 mb-5 w-auto sm:mx-8"
       ><AlertDescription class="flex min-w-0 flex-wrap items-center justify-between gap-3"
@@ -361,80 +489,161 @@ onUnmounted(() => {
       ></Alert
     >
   </CardContent>
-  <Separator />
-  <CardFooter class="block p-4 sm:p-6"
-    ><form class="flex flex-col gap-3" @submit.prevent="submitMessage">
-      <label class="sr-only" for="chat-input">Message Signal</label
-      ><Textarea
-        id="chat-input"
-        v-model="input"
-        rows="2"
-        placeholder="Message Signal..."
-        :disabled="isBusy"
-        @keydown.enter.exact.prevent="submitMessage"
-      />
-      <div class="flex items-center justify-between gap-3">
-        <span class="hidden text-xs text-muted-foreground sm:inline"
-          >Enter to send <kbd>↵</kbd></span
-        ><Button
-          v-if="isBusy"
-          variant="destructive"
-          type="button"
-          aria-label="Stop generating"
-          @click="stopGenerating"
-          ><CircleStop data-icon="inline-start" /> Stop</Button
-        ><Button v-else type="submit" aria-label="Send message" :disabled="!input.trim()"
-          >Send <ArrowUp data-icon="inline-end"
-        /></Button>
-      </div>
-      <div class="flex items-center gap-2">
-        <label for="chat-model" class="text-xs text-muted-foreground">Model</label>
-        <select
-          id="chat-model"
-          v-model="selectedModel"
-          :disabled="isBusy"
-          class="h-8 max-w-64 rounded-md border border-input bg-transparent px-2 text-xs shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <option value="">Server default</option>
-          <option v-for="entry in catalog.models" :key="entry.id" :value="entry.id">
-            {{ entry.id }}
-          </option>
-        </select>
-        <input
-          id="chat-attachments"
-          ref="fileInput"
-          type="file"
-          multiple
-          aria-label="Attach files"
-          :accept="uploadAccept"
-          :disabled="!uploadsAvailable || isBusy"
-          :title="uploadsAvailable ? 'Attach files' : 'The selected model accepts text only'"
-          class="sr-only"
-          @change="onFilesPicked"
-        />
-        <label
-          for="chat-attachments"
-          class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input px-2 text-xs font-medium shadow-xs transition-[color,box-shadow] hover:bg-accent hover:text-accent-foreground"
-          :class="uploadsAvailable ? '' : 'pointer-events-none opacity-50'"
-          :aria-disabled="!uploadsAvailable"
-          tabindex="-1"
-          ><Paperclip class="size-3.5 shrink-0" />Attach</label
-        >
-      </div>
-      <div v-if="pendingFiles.length" class="flex flex-wrap items-center gap-2">
-        <Badge v-for="file in pendingFiles" :key="file.name" variant="secondary" class="gap-1.5">
-          {{ file.name }}
-          <button
-            type="button"
-            :aria-label="`Remove ${file.name}`"
-            class="contents"
-            @click="clearPendingFiles()"
+  <CardFooter class="block border-t border-white/5 p-4 sm:p-6"
+    ><form class="flex flex-col gap-2" @submit.prevent="submitMessage">
+      <label class="sr-only" for="chat-input">Message Signal</label>
+      <div class="flex flex-col gap-2 rounded-2xl border border-input bg-[var(--card-sunken)] p-2">
+        <div v-if="pendingFiles.length" class="flex flex-wrap gap-2 px-1 pt-1">
+          <div v-for="file in pendingFiles" :key="file.name" class="relative w-fit">
+            <img
+              v-if="previewUrls[file.name]"
+              :src="previewUrls[file.name]"
+              :alt="file.name"
+              class="size-20 rounded-lg object-cover"
+            />
+            <Badge v-else variant="secondary" class="max-w-56 font-normal">{{ file.name }}</Badge>
+            <button
+              type="button"
+              :aria-label="`Remove ${file.name}`"
+              class="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-muted text-muted-foreground shadow transition-transform duration-100 hover:text-foreground active:scale-90"
+              @click="removePendingFile(file)"
+            >
+              <X class="size-3" />
+            </button>
+          </div>
+        </div>
+        <div class="flex items-end gap-1">
+          <input
+            id="chat-attachments"
+            ref="fileInput"
+            type="file"
+            multiple
+            aria-label="Attach files"
+            :accept="uploadAccept"
+            :disabled="!uploadsAvailable || isBusy"
+            :title="uploadsAvailable ? 'Attach files' : 'The selected model accepts text only'"
+            class="sr-only"
+            @change="onFilesPicked"
+          />
+          <label
+            for="chat-attachments"
+            class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-[color,background-color,transform] duration-100 hover:bg-accent hover:text-accent-foreground active:scale-[0.94]"
+            :class="uploadsAvailable ? '' : 'pointer-events-none opacity-50'"
+            :aria-disabled="!uploadsAvailable"
+            tabindex="-1"
+            ><Plus class="size-5" /><span class="sr-only">Attach files</span></label
           >
-            <X class="size-3" />
-          </button>
-        </Badge>
+          <Textarea
+            id="chat-input"
+            v-model="input"
+            rows="1"
+            class="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent shadow-none dark:bg-transparent focus-visible:ring-0"
+            placeholder="Message Signal..."
+            @keydown.enter.exact.prevent="submitMessage"
+          />
+          <label class="sr-only" for="chat-model">Model</label>
+          <select
+            id="chat-model"
+            v-model="selectedModel"
+            :disabled="isBusy"
+            class="h-8 max-w-36 min-w-0 shrink-0 rounded-md border border-input bg-input/30 px-2 text-xs shadow-xs outline-none transition-[color,box-shadow,transform] duration-100 active:scale-[0.97] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">Server default</option>
+            <option v-for="entry in catalog.models" :key="entry.id" :value="entry.id">
+              {{ entry.id }}
+            </option>
+          </select>
+          <span class="relative shrink-0">
+            <button
+              type="button"
+              class="grid size-9 place-items-center rounded-full text-muted-foreground transition-[color,background-color,transform] duration-100 hover:bg-accent hover:text-accent-foreground active:scale-[0.94]"
+              :aria-label="`Context usage ${contextLabel}`"
+              :aria-expanded="contextOpen"
+              aria-controls="context-usage-popover"
+              @click="contextOpen = !contextOpen"
+            >
+              <svg viewBox="0 0 24 24" class="size-5 -rotate-90" aria-hidden="true">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-opacity="0.3"
+                  stroke-width="3"
+                />
+                <circle
+                  v-if="contextSize !== null"
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  :class="usageTone"
+                  :stroke-dasharray="`${(contextRate * 56.5).toFixed(1)} 56.5`"
+                />
+              </svg>
+            </button>
+            <div
+              id="context-usage-popover"
+              v-show="contextOpen"
+              class="absolute right-0 bottom-full z-20 mb-2 w-56 rounded-xl border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-[var(--shadow-material)]"
+              aria-label="Chat metadata"
+            >
+              <div class="flex items-center justify-between gap-3 py-1"
+                ><span class="text-muted-foreground">Context usage</span
+                ><span class="font-medium tabular-nums" :class="usageTone">{{ contextLabel }}</span></div
+              >
+              <div class="flex items-center justify-between gap-3 py-1"
+                ><span class="text-muted-foreground">Prompt tokens</span
+                ><span class="tabular-nums">{{ sessionMetrics.input_tokens }}</span></div
+              >
+              <div class="flex items-center justify-between gap-3 py-1"
+                ><span class="text-muted-foreground">Completion</span
+                ><span class="tabular-nums">{{ sessionMetrics.output_tokens }}</span></div
+              >
+              <div class="flex items-center justify-between gap-3 py-1"
+                ><span class="text-muted-foreground">Cache read</span
+                ><span class="tabular-nums">{{ sessionMetrics.cache_read_tokens }}</span></div
+              >
+              <div class="flex items-center justify-between gap-3 border-t py-1"
+                ><span class="text-muted-foreground">Total</span
+                ><span class="tabular-nums"
+                  >{{ sessionMetrics.total_tokens }} / {{ contextSize ?? 'Unavailable' }}</span
+                ></div
+              >
+            </div>
+          </span>
+          <div class="grid size-9 shrink-0">
+            <Transition name="send-stop" mode="out-in">
+              <Button
+                v-if="isBusy"
+                key="stop"
+                variant="destructive"
+                size="icon"
+                type="button"
+                aria-label="Stop generating"
+                class="size-9 rounded-xl"
+                @click="stopGenerating"
+                ><Square class="size-3.5 fill-current"
+              /></Button>
+              <Button
+                v-else
+                key="send"
+                size="icon"
+                type="submit"
+                aria-label="Send message"
+                :disabled="!input.trim()"
+                class="size-9 rounded-full"
+                ><ArrowUp
+              /></Button>
+            </Transition>
+          </div>
+        </div>
       </div>
-      <p v-if="uploadError" role="alert" class="text-xs text-destructive">{{ uploadError }}</p>
+      <p v-if="uploadError" role="alert" class="px-1 text-xs text-destructive">{{ uploadError }}</p>
     </form>
     <p class="mt-3 text-center text-xs text-muted-foreground">
       Signal can make mistakes. Check important information.

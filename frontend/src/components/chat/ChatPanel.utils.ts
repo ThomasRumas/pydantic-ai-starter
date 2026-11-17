@@ -347,3 +347,18 @@ export function toolLabel(part: ToolPart): string {
     return `${name}: failed${part.errorText ? ` — ${part.errorText}` : ''}`
   return `${name}: ${toolStateLabels[part.state ?? ''] ?? 'tool activity'}`
 }
+
+export function specialistLabel(name: DelegatedSpecialistPanel['specialist']): string {
+  return name === 'web_search' ? 'Web search' : 'Custom tools'
+}
+
+export type ScrollViewport = {
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
+}
+
+/** Pinned-to-bottom: follow the stream only while the viewport was within `threshold` of the end. */
+export function shouldStayPinned(viewport: ScrollViewport, threshold: number): boolean {
+  return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= threshold
+}

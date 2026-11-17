@@ -36,15 +36,14 @@ describe('DelegatedSpecialistPanel', () => {
     const wrapper = mount(DelegatedSpecialistPanel, { props: { panel } })
 
     expect(wrapper.get('details').attributes('open')).toBeDefined()
-    expect(wrapper.text()).toContain('Web search specialist')
+    expect(wrapper.text()).toContain('Web search')
     expect(wrapper.text()).toContain('Research is streaming.')
     expect(wrapper.text()).toContain('search: result available')
-    expect(wrapper.get('[aria-label="Specialist metadata"]').text()).toContain('Model: web-model')
-    expect(wrapper.text()).toContain('Context: 8192')
-    expect(wrapper.text()).toContain('Input: 12')
+    expect(wrapper.get('[aria-label="Specialist metadata"]').text()).toContain('Input: 12')
     expect(wrapper.text()).toContain('Output: 5')
     expect(wrapper.text()).toContain('Cache read: 3')
-    expect(wrapper.text()).toContain('Total: 17')
+    expect(wrapper.text()).not.toContain('Model:')
+    expect(wrapper.text()).not.toContain('Context:')
   })
 
   it('collapses on completion and can be reopened manually', async () => {

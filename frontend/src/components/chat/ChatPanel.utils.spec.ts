@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import * as fc from 'fast-check'
 import type { UIMessage } from 'ai'
 import {
   applyDelegatedSpecialistEvent,
@@ -7,6 +8,7 @@ import {
   completedExchange,
   parseDelegatedSpecialistEvent,
   parseSessionMetrics,
+  shouldStayPinned,
   textParts,
   toolLabel,
 } from './ChatPanel.utils'
@@ -285,6 +287,34 @@ describe('ChatPanel utilities', () => {
       { type: 'text', text: 'look' },
       filePart,
     ])
+  })
+
+  it('pins the stream follow for any scroll geometry within range (hypothesis via fast-check)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 10000 }), // scrollHeight
+        fc.integer({ min: 1, max: 2000 }), // clientHeight
+        fc.integer({ min: 0, max: 500 }), // threshold
+        fc.nat(), // scroll position seed
+        (scrollHeight, clientHeight, threshold, seed) => {
+          const maxScroll = Math.max(0, scrollHeight - clientHeight)
+          const scrollTop = seed % (maxScroll + 1)
+          const distance = scrollHeight - scrollTop - clientHeight
+          expect(shouldStayPinned({ scrollTop, scrollHeight, clientHeight }, threshold)).toBe(
+            distance <= threshold,
+          )
+          // being at the bottom is always pinned
+          expect(shouldStayPinned({ scrollTop: maxScroll, scrollHeight, clientHeight }, threshold)).toBe(
+            true,
+          )
+        },
+      ),
+    )
+  })
+
+  it('pins exactly at the threshold boundary and releases one pixel past it', () => {
+    expect(shouldStayPinned({ scrollTop: 920, scrollHeight: 1000, clientHeight: 0 }, 80)).toBe(true)
+    expect(shouldStayPinned({ scrollTop: 919, scrollHeight: 1000, clientHeight: 0 }, 80)).toBe(false)
   })
 
   it('formats tool labels for known, unknown, and failed states', () => {
