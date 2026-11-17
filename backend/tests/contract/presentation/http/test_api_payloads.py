@@ -17,9 +17,18 @@ from src.infrastructure.observability.session_store import InMemorySessionMetric
 from src.presentation.http.app import create_app
 from starlette.testclient import TestClient
 
-BOUNDARY_MODELS = {"AgentNamesResponse", "ModelsInfoResponse", "ModelInfoResponse", "ErrorPayload"}
+BOUNDARY_MODELS = {
+    "AgentConfigurationsResponse",
+    "AgentConfigurationItem",
+    "ModelsInfoResponse",
+    "ModelInfoResponse",
+    "HealthResponse",
+    "ErrorPayload",
+}
 # /chat is the documented streaming exception (http-api rule 004): the SDK adapter returns Response.
 STREAMING_PATHS = {"/chat"}
+# /health is a liveness constant with no domain input to map (rule 01-routes payload mapping).
+MAPPER_EXEMPT_PATHS = STREAMING_PATHS | {"/health"}
 BARE_ANNOTATIONS = {"dict", "Any", "Response"}
 
 
@@ -50,10 +59,29 @@ def test_agents_wire_body_is_named_by_the_boundary_model() -> None:
     with TestClient(_app(_FixedCatalog())) as client:
         response = client.get("/api/agents")
     assert response.status_code == 200
-    assert response.json() == {"agents": ["orchestrator", "web_search", "custom_tools"]}
+    entry = {
+        "id": "detected-model",
+        "context_size": 131072,
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+    }
+    assert response.json() == {
+        "agents": [
+            {
+                "name": name,
+                "provider": "https://provider.example/v1",
+                "default_model": "configured-model",
+                "models": [entry],
+            }
+            for name in ("orchestrator", "web_search", "custom_tools")
+        ]
+    }
+    assert "key" not in response.text  # the configured api_key never reaches the wire
 
 
-def _models_body(model_id: str, context_size: int | None, modalities: list[str]) -> dict[str, object]:
+def _models_body(
+    model_id: str, context_size: int | None, modalities: list[str]
+) -> dict[str, object]:
     return {
         "models": [
             {
@@ -96,10 +124,17 @@ def test_generated_metadata_reaches_the_wire_unchanged(
 def test_openapi_declares_one_boundary_model_per_payload() -> None:
     document = _app(_FixedCatalog()).openapi()
     components = document["components"]["schemas"]
-    assert set(components) == {"AgentNamesResponse", "ModelsInfoResponse", "ModelInfoResponse"}
+    assert set(components) == {
+        "AgentConfigurationsResponse",
+        "AgentConfigurationItem",
+        "ModelsInfoResponse",
+        "ModelInfoResponse",
+        "HealthResponse",
+    }
     for path, model, fields in (
-        ("/api/agents", "AgentNamesResponse", {"agents"}),
+        ("/api/agents", "AgentConfigurationsResponse", {"agents"}),
         ("/api/models-info", "ModelsInfoResponse", {"models", "active_model", "max_upload_bytes"}),
+        ("/health", "HealthResponse", {"status"}),
     ):
         success = document["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]
         assert success["schema"] == {"$ref": f"#/components/schemas/{model}"}
@@ -110,6 +145,10 @@ def test_openapi_declares_one_boundary_model_per_payload() -> None:
     entry_fields = {"id", "context_size", "input_modalities", "output_modalities"}
     assert set(entry["required"]) == entry_fields
     assert set(entry["properties"]) == entry_fields
+    item = components["AgentConfigurationItem"]
+    item_fields = {"name", "provider", "default_model", "models"}
+    assert set(item["required"]) == item_fields
+    assert set(item["properties"]) == item_fields
 
 
 def test_routers_annotate_and_map_payloads_without_inline_models() -> None:
@@ -143,7 +182,7 @@ def test_routers_annotate_and_map_payloads_without_inline_models() -> None:
                     offenders.append(f"{module}: {node.lineno} builds {node.func.id} inline")
                 if isinstance(node.func, ast.Attribute) and node.func.attr == "from_domain":
                     maps_via_from_domain = True
-        if set(route_paths) - STREAMING_PATHS and not maps_via_from_domain:
+        if set(route_paths) - MAPPER_EXEMPT_PATHS and not maps_via_from_domain:
             offenders.append(f"{module}: no from_domain mapper")
     assert offenders == []
 
@@ -151,9 +190,11 @@ def test_routers_annotate_and_map_payloads_without_inline_models() -> None:
 def test_boundary_models_are_declared_exactly_once_under_http() -> None:
     source_root = _http_dir().parents[1]
     expected_declaration = {
-        "AgentNamesResponse": _http_dir() / "api" / "schemas" / "agents.py",
+        "AgentConfigurationsResponse": _http_dir() / "api" / "schemas" / "agents.py",
+        "AgentConfigurationItem": _http_dir() / "api" / "schemas" / "agents.py",
         "ModelsInfoResponse": _http_dir() / "api" / "schemas" / "model_info.py",
         "ModelInfoResponse": _http_dir() / "api" / "schemas" / "model_info.py",
+        "HealthResponse": _http_dir() / "api" / "schemas" / "health.py",
         "ErrorPayload": _http_dir() / "errors.py",
     }
     for name, declared_at in expected_declaration.items():

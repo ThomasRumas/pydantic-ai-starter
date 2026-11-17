@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Sparkles, Trash2 } from '@lucide/vue'
+import { Settings, Sparkles, Trash2 } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import AdministrationView from './components/administration/AdministrationView.vue'
 import ChatHeader from './components/chat/ChatHeader.vue'
 import ChatPanel from './components/chat/ChatPanel.vue'
 import { Card } from './components/ui/card'
@@ -22,22 +23,35 @@ import {
   SidebarTrigger,
 } from './components/ui/sidebar'
 import { useSessionStore } from './stores/session/session.ts'
+import { useAgentPreferencesStore } from './stores/agent-preferences/agent-preferences.ts'
 
 const store = useSessionStore()
+const agentPreferences = useAgentPreferencesStore()
+// Prefetched so chat requests carry saved agent model selections before the page is opened.
+void agentPreferences.load()
 if (!store.activeSession)
   void store.getSessions().then(() => {
     if (!store.activeSession) store.createSession()
   })
-const { sessions, activeSessionId } = storeToRefs(store)
+const { sessions, activeSession, activeSessionId } = storeToRefs(store)
+// The store keeps creation order; the sidebar shows the most recent session first.
+const recentSessions = computed(() => [...sessions.value].reverse())
+const view = ref<'chat' | 'administration'>('chat')
 const sessionNavigationLocked = ref(false)
 function setChatBusy(value: boolean) {
   sessionNavigationLocked.value = value
 }
 function newSession() {
-  if (!sessionNavigationLocked.value) store.createSession()
+  if (!sessionNavigationLocked.value) {
+    view.value = 'chat'
+    store.createSession()
+  }
 }
 function selectSession(id: string) {
-  if (!sessionNavigationLocked.value) store.selectSession(id)
+  if (!sessionNavigationLocked.value) {
+    view.value = 'chat'
+    store.selectSession(id)
+  }
 }
 function deleteSession(id: string) {
   if (!sessionNavigationLocked.value) void store.deleteSession(id)
@@ -64,10 +78,35 @@ function deleteSession(id: string) {
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
+          <SidebarGroupLabel>Navigate</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  :is-active="view === 'chat'"
+                  aria-label="Open chat view"
+                  tooltip="Chat"
+                  @click="view = 'chat'"
+                  ><Sparkles /><span>Chat</span></SidebarMenuButton
+                >
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  :is-active="view === 'administration'"
+                  aria-label="Open agent administration"
+                  tooltip="Administration"
+                  @click="view = 'administration'"
+                  ><Settings /><span>Administration</span></SidebarMenuButton
+                >
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup>
           <SidebarGroupLabel>Sessions</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              <SidebarMenuItem v-for="session in sessions" :key="session.id">
+              <SidebarMenuItem v-for="session in recentSessions" :key="session.id">
                 <SidebarMenuButton
                   :is-active="session.id === activeSessionId"
                   :aria-label="`Select ${session.title}`"
@@ -94,18 +133,26 @@ function deleteSession(id: string) {
         <SidebarTrigger aria-label="Toggle agent sidebar" />
         <Separator orientation="vertical" class="mr-1 h-5" /><span
           class="text-sm font-medium text-muted-foreground"
-          >Signal console</span
+          >{{ view === 'chat' ? 'Signal console' : 'Agent administration' }}</span
         >
       </header>
       <main class="flex min-h-0 flex-1 px-4 py-6 text-foreground sm:px-6 lg:py-10">
         <Card
+          v-if="view === 'chat'"
           class="mx-auto flex h-[calc(100vh-8rem)] w-full min-w-0 flex-col overflow-hidden shadow-[var(--shadow-material)]"
           aria-label="AI chat console"
           data-layout-region="chat"
         >
-          <ChatHeader :navigation-locked="sessionNavigationLocked" @new-chat="newSession" />
+          <ChatHeader
+            :navigation-locked="sessionNavigationLocked"
+            :session-title="activeSession?.title"
+            @new-chat="newSession"
+          />
           <ChatPanel @busy="setChatBusy" />
         </Card>
+        <div v-else class="mx-auto h-[calc(100vh-8rem)] w-full min-w-0 overflow-y-auto">
+          <AdministrationView />
+        </div>
       </main>
     </SidebarInset>
   </SidebarProvider>

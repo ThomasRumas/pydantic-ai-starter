@@ -11,7 +11,7 @@ from hypothesis import given
 from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
 from pydantic_ai import Agent
-from src.domain.agents import AgentConfiguration, AgentSettings
+from src.domain.agents import AgentConfiguration, AgentRole, AgentSettings, AgentSettingsOverride
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
@@ -303,6 +303,122 @@ def test_chat_validates_every_string_model_override_against_the_discovered_model
     accepted = model in ("", "discovered")
     assert response.status_code == (200 if accepted else 400)
     assert len(builder_calls) == int(accepted)
+
+
+def _agent_models_body(agent_models: object, model: object = None) -> str:
+    body = {
+        "trigger": "submit-message",
+        "id": "conversation-1",
+        "messages": [
+            {"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}
+        ],
+    }
+    if agent_models is not None:
+        body["agent_models"] = agent_models
+    if model is not None:
+        body["model"] = model
+    return json.dumps(body)
+
+
+def _layered_app(
+    monkeypatch, discovered: list[str], *, live: bool = False
+) -> tuple[FastAPI, list[dict]]:
+    """Layered config app; ``live`` skips the dispatch mock so the SDK adapter really runs."""
+    settings = AgentSettings("key", "https://provider.example/v1", "configured")
+    configuration = AgentConfiguration(
+        settings, {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search-default")}
+    )
+    builder_calls: list[dict] = []
+
+    class Catalog:
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata(name) for name in discovered]
+
+    def builder(settings: AgentSettings, **kwargs):
+        builder_calls.append({"settings": settings, **kwargs})
+        if live:
+            return Agent("test", name="orchestrator_agent", instructions="hi")
+        return object()
+
+    if monkeypatch is not None:
+        dispatch = AsyncMock(return_value=PlainTextResponse("ok"))
+        monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
+    app = create_app(
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=configuration,
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=Catalog(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+    return app, builder_calls
+
+
+def test_chat_body_agent_models_apply_to_their_own_agents(monkeypatch) -> None:
+    app, builder_calls = _layered_app(monkeypatch, ["configured", "search-default", "alt-search"])
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            content=_agent_models_body({"orchestrator": "alt-search", "web_search": "alt-search"}),
+        )
+
+    assert response.status_code == 200
+    call = builder_calls[0]
+    assert call["settings"].model == "alt-search"
+    assert call["web_search_settings"].model == "alt-search"
+    assert call["custom_tools_settings"].model == "configured"
+
+
+def test_chat_session_model_beats_the_administration_orchestrator_choice(monkeypatch) -> None:
+    app, builder_calls = _layered_app(
+        monkeypatch, ["configured", "admin-orchestrator", "session-model"]
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            content=_agent_models_body(
+                {"orchestrator": "admin-orchestrator"}, model="session-model"
+            ),
+        )
+
+    assert response.status_code == 200
+    assert builder_calls[0]["settings"].model == "session-model"
+
+
+def test_chat_rejects_an_agent_model_its_provider_has_not_discovered(monkeypatch) -> None:
+    app, builder_calls = _layered_app(monkeypatch, ["configured", "search-default"])
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat", content=_agent_models_body({"web_search": "not-discovered"})
+        )
+
+    assert response.status_code == 400
+    assert response.json()["type"] == "invalid_model_selection"
+    assert "not-discovered" in response.json()["detail"]
+    assert builder_calls == []
+
+
+@hypothesis_settings(deadline=None, max_examples=25)
+@given(
+    agent_models=st.dictionaries(
+        st.text(max_size=20),
+        st.one_of(st.none(), st.integers(-3, 3), st.just(""), st.lists(st.none(), max_size=2)),
+        max_size=4,
+    )
+)
+def test_chat_ignores_untrusted_agent_model_values(agent_models: dict) -> None:
+    app, builder_calls = _layered_app(None, ["configured", "search-default"], live=True)
+
+    with TestClient(app) as client:
+        response = client.post("/api/chat", content=_agent_models_body(agent_models))
+
+    assert response.status_code == 200
+    call = builder_calls[0]
+    assert call["settings"].model == "configured"
+    assert call["web_search_settings"].model == "search-default"
 
 
 def _adapter_app(max_upload_bytes: int = 5 * 1024 * 1024) -> FastAPI:

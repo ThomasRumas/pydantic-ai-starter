@@ -31,7 +31,8 @@ export type MediaKind = 'image' | 'audio' | 'video'
 
 const MEDIA_MODALITIES: readonly MediaKind[] = ['image', 'audio', 'video']
 
-function toEntry(value: unknown): ModelCatalogEntry | null {
+/** Parse one untrusted model entry; shared by every catalog-shaped payload. */
+export function toEntry(value: unknown): ModelCatalogEntry | null {
   if (typeof value !== 'object' || value === null) return null
   const { id, context_size, input_modalities } = value as ModelInfoDTO
   if (typeof id !== 'string' || !id) return null

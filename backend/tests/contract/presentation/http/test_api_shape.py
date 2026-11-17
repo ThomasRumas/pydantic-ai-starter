@@ -43,9 +43,13 @@ def test_app_mounts_one_prefixed_router() -> None:
         for line in (_http_dir() / "app.py").read_text().splitlines()
         if "include_router(" in line
     ]
-    assert len(mount_lines) == 1
-    assert 'prefix="/api"' in mount_lines[0]
-    assert "tags=" in mount_lines[0]
+    prefixed = [line for line in mount_lines if "prefix=" in line]
+    assert len(prefixed) == 1
+    assert 'prefix="/api"' in prefixed[0]
+    assert "tags=" in prefixed[0]
+    # the only other mount is the root liveness probe, deliberately unprefixed.
+    unprefixed = [line for line in mount_lines if "prefix=" not in line]
+    assert all("create_health_router()" in line and "tags=" in line for line in unprefixed)
 
 
 def test_composed_router_mounts_exactly_once_per_path() -> None:

@@ -195,3 +195,113 @@ def test_prepare_chat_agent_observer_shares_the_stored_session_metrics() -> None
     assert observed is store.get_or_create(SESSION_ID)
     observed.input_tokens += 7  # counters mutate while the run is streaming
     assert observer.observe().session.input_tokens == 7
+
+
+class ProviderCatalog:
+    """ModelCatalog port fake keyed by provider base URL."""
+
+    def __init__(self, models_by_url: dict[str, list[str]]) -> None:
+        self._models_by_url = models_by_url
+
+    async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+        return [ModelMetadata(name) for name in self._models_by_url.get(settings.base_url, [])]
+
+
+def _run_agent_models(
+    configuration: AgentConfiguration,
+    catalog: ProviderCatalog,
+    **kwargs,
+) -> list[dict]:
+    calls: list[dict] = []
+
+    def builder(settings, **builder_kwargs):
+        calls.append({"settings": settings, **builder_kwargs})
+        return object()
+
+    async def sink(_event) -> None:
+        return None
+
+    asyncio.run(
+        PrepareChatAgent(
+            configuration,
+            session_store=InMemorySessionMetricsStore(),
+            agent_builder=builder,
+            tracker_factory=lambda session: RunTracker(session=session),
+            model_catalog=catalog,
+        ).execute(None, specialist_event_sink=sink, **kwargs)
+    )
+    return calls
+
+
+def _layered_configuration() -> AgentConfiguration:
+    return AgentConfiguration(
+        AgentSettings("key", "https://api.example/v1", "default"),
+        {AgentRole.WEB_SEARCH: AgentSettingsOverride(base_url="https://alt.example/v1")},
+    )
+
+
+def _two_provider_catalog() -> ProviderCatalog:
+    return ProviderCatalog(
+        {
+            "https://api.example/v1": ["default", "admin-orchestrator", "session-model"],
+            "https://alt.example/v1": ["search-model"],
+        }
+    )
+
+
+def test_prepare_chat_agent_applies_agent_models_independently_per_agent() -> None:
+    calls = _run_agent_models(
+        _layered_configuration(),
+        _two_provider_catalog(),
+        agent_models={"orchestrator": "admin-orchestrator", "web_search": "search-model"},
+    )
+    assert calls[0]["settings"].model == "admin-orchestrator"
+    assert calls[0]["web_search_settings"].model == "search-model"
+    assert calls[0]["custom_tools_settings"].model == "default"
+
+
+def test_prepare_chat_agent_session_model_beats_the_agent_models_orchestrator_choice() -> None:
+    calls = _run_agent_models(
+        _layered_configuration(),
+        _two_provider_catalog(),
+        agent_models={"orchestrator": "admin-orchestrator"},
+        model_override="session-model",
+    )
+    assert calls[0]["settings"].model == "session-model"
+
+
+def test_prepare_chat_agent_rejects_an_agent_model_absent_from_its_provider() -> None:
+    calls: list[dict] = []
+
+    def builder(settings, **kwargs):
+        calls.append({"settings": settings, **kwargs})
+        return object()
+
+    async def sink(_event) -> None:
+        return None
+
+    with pytest.raises(InvalidModelSelectionError, match="web_search"):
+        asyncio.run(
+            PrepareChatAgent(
+                _layered_configuration(),
+                session_store=InMemorySessionMetricsStore(),
+                agent_builder=builder,
+                tracker_factory=lambda session: RunTracker(session=session),
+                model_catalog=_two_provider_catalog(),
+            ).execute(
+                None,
+                specialist_event_sink=sink,
+                agent_models={"web_search": "not-discovered"},
+            )
+        )
+
+    assert calls == []  # no agent runs when one selection is invalid
+
+
+def test_prepare_chat_agent_ignores_selections_for_unknown_agents() -> None:
+    calls = _run_agent_models(
+        _layered_configuration(),
+        _two_provider_catalog(),
+        agent_models={"wizard": "admin-orchestrator"},
+    )
+    assert calls[0]["settings"].model == "default"

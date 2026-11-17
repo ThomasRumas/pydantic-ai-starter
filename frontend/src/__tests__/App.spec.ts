@@ -44,7 +44,28 @@ type ModelInfoResponse = {
   ok: boolean
   json: () => Promise<unknown>
 }
-const fetchMock = vi.fn<() => Promise<ModelInfoResponse>>()
+const fetchMock = vi.fn<(url: string) => Promise<ModelInfoResponse>>()
+
+function modelInfoResponse() {
+  return {
+    ok: true,
+    json: async () => ({
+      models: [{ id: 'test-model', context_size: 8192 }],
+      active_model: 'test-model',
+    }),
+  }
+}
+
+function agentsResponse(agents: unknown[] = []) {
+  return { ok: true, json: async () => ({ agents }) }
+}
+
+function routeFetch(
+  agents: unknown[] = [],
+): (url: string) => Promise<{ ok: boolean; json: () => Promise<unknown> }> {
+  return async (url: string) =>
+    url.endsWith('/api/agents') ? agentsResponse(agents) : modelInfoResponse()
+}
 
 vi.mock('ai', () => ({
   DefaultChatTransport: class {
@@ -92,13 +113,7 @@ describe('App', () => {
     transportOptions = {}
     chatOptions = {}
     vi.clearAllMocks()
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        models: [{ id: 'test-model', context_size: 8192 }],
-        active_model: 'test-model',
-      }),
-    })
+    fetchMock.mockImplementation(routeFetch())
     vi.stubGlobal('fetch', fetchMock)
   })
 
@@ -114,8 +129,9 @@ describe('App', () => {
     const wrapper = mount(App)
     await vi.waitFor(() => expect(wrapper.text()).toContain('0 / 8192'))
 
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock).toHaveBeenCalledWith('/api/models-info')
+    expect(fetchMock).toHaveBeenCalledWith('/api/agents')
     expect(wrapper.get('[data-slot="card-title"]').text()).toContain('Signal console')
     const details = wrapper.get('[aria-label="Chat metadata"]')
     expect(details.text()).toContain('Context usage0%')
@@ -176,7 +192,9 @@ describe('App', () => {
     expect(aside.attributes('aria-label')).toBe('Delegated specialist work')
     expect(aside.text()).toContain('Web search')
     expect(aside.text()).not.toContain('Delegated work')
-    expect(aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded')).toBe('false')
+    expect(
+      aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded'),
+    ).toBe('false')
     expect(specialist.text()).toContain('Live research')
     expect(specialist.text()).toContain('Input: 12')
     expect(specialist.text()).toContain('Output: 8')
@@ -193,7 +211,10 @@ describe('App', () => {
   })
 
   it('keeps safe metadata values when model metadata fetch fails', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('offline'))
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/models-info')) throw new Error('offline')
+      return agentsResponse()
+    })
     const wrapper = mount(App)
     await nextTick()
 
@@ -245,16 +266,20 @@ describe('App', () => {
   })
 
   it('reflects each session own model in the composer model selector', async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        models: [
-          { id: 'alpha', context_size: 1234 },
-          { id: 'beta', context_size: 5678 },
-        ],
-        active_model: 'alpha',
-      }),
-    })
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/api/agents')
+        ? agentsResponse()
+        : {
+            ok: true,
+            json: async () => ({
+              models: [
+                { id: 'alpha', context_size: 1234 },
+                { id: 'beta', context_size: 5678 },
+              ],
+              active_model: 'alpha',
+            }),
+          },
+    )
     const store = useSessionStore()
     const defaultSession = store.createSession()
     const chosenSession = store.createSession()
@@ -326,10 +351,37 @@ describe('App', () => {
     expect(wrapper.text()).toContain('Hello back')
   })
 
-  it('sends the example prompt straight from the empty-state chips', async () => {
+  it('lists sidebar sessions most recent first', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const third = store.createSession()
+    third.title = 'Third chat'
+    await nextTick()
+
     const wrapper = mount(App)
-    await wrapper.get('[aria-label="Example prompts"] button').trigger('click')
-    expect(sendMessage).toHaveBeenCalledWith({ text: 'Help me think through a complex problem' })
+    await vi.waitFor(() => expect(wrapper.findAll('[aria-label^="Select "]')).toHaveLength(2))
+
+    const titles = wrapper.findAll('[aria-label^="Select "]').map((c) => c.attributes('aria-label'))
+    expect(titles).toEqual(['Select Third chat', 'Select New chat'])
+  })
+
+  it('tags the chat panel header with the session currently open', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const older = store.createSession()
+    older.title = 'Older chat'
+    store.selectSession(older.id)
+    await nextTick()
+
+    const wrapper = mount(App)
+    await vi.waitFor(() =>
+      expect(wrapper.get('[aria-label="Current session"]').text()).toContain('Older chat'),
+    )
+
+    store.createSession()
+    await vi.waitFor(() =>
+      expect(wrapper.get('[aria-label="Current session"]').text()).toContain('New chat'),
+    )
   })
 
   it('uses same-origin chat when no API origin is configured', () => {
@@ -384,6 +436,31 @@ describe('App', () => {
         ],
       },
     })
+  })
+
+  it('switches to the agent administration view and back without leaving the app', async () => {
+    fetchMock.mockImplementation(
+      routeFetch([
+        {
+          name: 'orchestrator',
+          provider: 'https://api.example/v1',
+          default_model: 'test-model',
+          models: [{ id: 'test-model', context_size: 8192 }],
+        },
+      ]),
+    )
+    const wrapper = mount(App)
+
+    await wrapper.get('[aria-label="Open agent administration"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-agent="orchestrator"]').exists()).toBe(true))
+
+    expect(wrapper.text()).toContain('Agent administration')
+    expect(wrapper.find('[aria-label="AI chat console"]').exists()).toBe(false)
+    expect(wrapper.get('#admin-model-orchestrator').findAll('option')).toHaveLength(2)
+
+    await wrapper.get('[aria-label="Open chat view"]').trigger('click')
+    expect(wrapper.get('[aria-label="AI chat console"]')).toBeTruthy()
+    expect(wrapper.find('[data-agent="orchestrator"]').exists()).toBe(false)
   })
 
   it('renders user and assistant text while ignoring unsupported parts', () => {

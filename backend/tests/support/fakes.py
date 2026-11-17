@@ -14,8 +14,32 @@ from src.infrastructure.observability.session_store import InMemorySessionMetric
 from src.presentation.http.app import create_app
 
 BASE_URL = "https://provider.example/v1"
-AGENT_NAMES_BODY = {"agents": ["orchestrator", "web_search", "custom_tools"]}
+AGENT_NAMES = ("orchestrator", "web_search", "custom_tools")
 DETECTED_MODEL = ModelMetadata("detected-model", 131072)
+
+
+def agents_body(default_model: str, *models: tuple[str, int | None]) -> dict[str, object]:
+    """Expected /api/agents payload: one read-only view per role over the canned catalog."""
+    entries = [
+        {
+            "id": name,
+            "context_size": context_size,
+            "input_modalities": ["text"],
+            "output_modalities": ["text"],
+        }
+        for name, context_size in models
+    ]
+    return {
+        "agents": [
+            {
+                "name": name,
+                "provider": BASE_URL,
+                "default_model": default_model,
+                "models": entries,
+            }
+            for name in AGENT_NAMES
+        ]
+    }
 
 
 class FixedCatalog:

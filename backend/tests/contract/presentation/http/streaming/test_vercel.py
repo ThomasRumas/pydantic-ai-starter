@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+import anyio
 import pytest
 from pydantic import ValidationError
 from pydantic_ai.messages import PartDeltaEvent, TextPartDelta
@@ -323,14 +324,38 @@ async def test_adapter_settles_in_flight_reads_when_response_task_is_cancelled(
     await stream.read_started.wait()
     response_task.cancel()
 
-    cancelled_chunk = await response_task
-    assert isinstance(cancelled_chunk, DataChunk)
-    assert cancelled_chunk.type == "data-delegated-specialist"
-    assert cancelled_chunk.data["event"] == "cancelled"
-    assert cancelled_chunk.transient is True
     with pytest.raises(asyncio.CancelledError):
-        await anext(merged)
+        await response_task
+    await asyncio.sleep(0.05)  # the detached settle-close unwinds outside the cancelled task
 
     assert broker._closed
     assert stream.closed
     assert stream.close_active_reads == (0, 0)
+
+
+@pytest.mark.anyio
+async def test_adapter_aborts_the_upstream_run_when_the_scope_recancels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Emulates Starlette's collapsing task group on client disconnect: the scope re-injects
+    # cancellation into the response task until it unwinds, and asyncio tasks spawned inside
+    # it are not tracked. The SDK run must still be aborted, not orphaned to completion.
+    adapter = object.__new__(DelegationVercelAIAdapter)
+    broker = CleanupProbeBroker()
+    adapter.broker = broker
+    stream = install_probe_stream(monkeypatch, broker, [])
+    await broker.publish(start_event())
+
+    async def respond() -> None:
+        async for _ in adapter.run_stream():
+            pass
+
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(respond)
+        await anyio.sleep(0.05)
+        task_group.cancel_scope.cancel()
+    await asyncio.sleep(0.05)
+
+    assert stream.closed  # aclose ran: the provider-backed read was aborted, not left running
+    assert stream.close_active_reads == (0, 0)
+    assert broker._closed

@@ -21,7 +21,6 @@ BASE_URL = "https://api.openai.com/v1"
 ALT_BASE_URL = "https://alt.example/v1"
 MODEL_URL = f"{BASE_URL}/models"
 ALT_MODEL_URL = f"{ALT_BASE_URL}/models"
-AGENTS_BODY = {"agents": ["orchestrator", "web_search", "custom_tools"]}
 
 LAYERED_TOML = (
     "[defaults]\n"
@@ -43,6 +42,26 @@ def _models_body(model_id: str, context_size: int) -> dict[str, object]:
         ],
         "active_model": model_id,
         "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
+    }
+
+
+def _agents_body(model_id: str, context_size: int) -> dict[str, object]:
+    entry = {
+        "id": model_id,
+        "context_size": context_size,
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+    }
+    return {
+        "agents": [
+            {
+                "name": name,
+                "provider": BASE_URL,
+                "default_model": model_id,
+                "models": [entry],
+            }
+            for name in ("orchestrator", "web_search", "custom_tools")
+        ]
     }
 
 
@@ -114,9 +133,10 @@ def test_configuration_is_read_once_at_startup(tmp_path: Path, monkeypatch) -> N
         info_again = client.get("/api/models-info")
 
     assert agents.status_code == agents_again.status_code == 200
-    assert agents.json() == agents_again.json() == AGENTS_BODY
+    assert agents.json() == agents_again.json() == _agents_body("orchestrator-model", 2048)
     assert info.status_code == info_again.status_code == 200
     assert info.json() == info_again.json() == _models_body("orchestrator-model", 2048)
+    assert "sk-default" not in agents.text + info.text  # provider credentials never reach the wire
     # EC: one /models query at startup serves every later request.
     assert events == [f"request {MODEL_URL}", "aclose"]
 
@@ -243,7 +263,7 @@ def test_config_path_selects_the_file_at_startup(tmp_path: Path, monkeypatch) ->
 
     assert response.status_code == agents.status_code == 200
     assert response.json() == _models_body("flat-model", 8192)
-    assert agents.json() == AGENTS_BODY
+    assert agents.json() == _agents_body("flat-model", 8192)
     assert events == [f"request {MODEL_URL}", "aclose"]
 
     monkeypatch.delenv("CONFIG_PATH", raising=False)
@@ -293,6 +313,7 @@ def test_client_survives_requests_without_its_own_lifespan(monkeypatch) -> None:
 
     assert info.status_code == info_again.status_code == agents.status_code == 200
     assert info.json() == info_again.json() == _models_body("flat-model", 8192)
-    assert agents.json() == AGENTS_BODY
-    # EC-5: with no lifecycle owner, the injected client stays open across requests.
-    assert events == [f"request {MODEL_URL}", f"request {MODEL_URL}"]
+    assert agents.json() == _agents_body("flat-model", 8192)
+    # EC-5: with no lifecycle owner, the injected client stays open across requests, and an
+    # uncached catalog re-queries the provider for every request that needs models.
+    assert events == [f"request {MODEL_URL}"] * 5

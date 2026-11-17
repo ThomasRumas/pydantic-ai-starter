@@ -26,6 +26,7 @@ import {
   type ModelCatalog,
 } from '../../services/model-catalog/model-catalog'
 import { renderAssistantMarkdown } from '../../services/markdown/markdown'
+import { useAgentPreferencesStore } from '../../stores/agent-preferences/agent-preferences'
 import { useSessionStore } from '../../stores/session/session'
 import type { SessionMetrics } from './dto/chat.dto'
 import {
@@ -42,6 +43,7 @@ import {
 } from './ChatPanel.utils'
 
 const store = useSessionStore()
+const agentPreferences = useAgentPreferencesStore()
 const input = ref('')
 const apiOrigin = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? ''
 const emit = defineEmits<{
@@ -83,6 +85,10 @@ const chat = new Chat({
         trigger,
         messageId,
         model: store.activeSession?.model,
+        // Saved administration selections; the session-level model still wins on the backend.
+        ...(Object.keys(agentPreferences.effectiveAgentModels).length
+          ? { agent_models: agentPreferences.effectiveAgentModels }
+          : {}),
       },
     }),
   }),
@@ -359,10 +365,6 @@ async function submitMessage() {
     : undefined
   await chat.sendMessage(files ? { text: prompt, files } : { text: prompt })
 }
-function useExamplePrompt(prompt: string) {
-  input.value = prompt
-  void submitMessage()
-}
 async function retryMessage() {
   chat.clearError()
   await chat.regenerate()
@@ -387,22 +389,6 @@ onUnmounted(() => {
       <p class="max-w-md text-sm text-muted-foreground">
         A focused workspace for exploring ideas, solving problems, and getting things done.
       </p>
-      <div class="flex w-full max-w-lg flex-col gap-2 sm:flex-row" aria-label="Example prompts">
-        <Button
-          variant="ghost"
-          class="flex-1 justify-between rounded-full border border-border/60"
-          type="button"
-          @click="useExamplePrompt('Help me think through a complex problem')"
-          >Think through a problem <ArrowUp
-        /></Button>
-        <Button
-          variant="ghost"
-          class="flex-1 justify-between rounded-full border border-border/60"
-          type="button"
-          @click="useExamplePrompt('Help me find the latest information')"
-          >Find latest information <ArrowUp
-        /></Button>
-      </div>
     </div>
     <ScrollArea v-else ref="scrollArea" class="chat-scroll min-h-0 flex-1" aria-label="Conversation"
       ><TransitionGroup tag="div" name="msg" class="flex flex-col gap-6 p-5 sm:p-8">
@@ -418,48 +404,50 @@ onUnmounted(() => {
                   : 'min-w-0 flex-1'
               "
             >
-            <div class="flex flex-col gap-2 text-sm leading-6">
-              <template
-                v-for="(part, partIndex) in message.parts"
-                :key="`${message.id}-${partIndex}`"
-                ><p v-if="part.type === 'text' && message.role === 'user'">{{ part.text }}</p>
-                <div
-                  v-else-if="part.type === 'text' && message.role === 'assistant'"
-                  v-html="renderAssistantMarkdown(part.text)"
-                />
-                <img
-                  v-else-if="part.type === 'file' && part.mediaType.startsWith('image/')"
-                  :src="part.url"
-                  :alt="part.filename || 'Attached image'"
-                  class="max-h-64 max-w-xs rounded-md"
-                />
-                <audio
-                  v-else-if="part.type === 'file' && part.mediaType.startsWith('audio/')"
-                  controls
-                  :src="part.url"
-                  class="w-full max-w-xs"
-                />
-                <video
-                  v-else-if="part.type === 'file' && part.mediaType.startsWith('video/')"
-                  controls
-                  :src="part.url"
-                  class="max-h-64 max-w-xs rounded-md"
-                />
-                <Badge
-                  v-else-if="part.type === 'file'"
-                  variant="outline"
-                  class="w-fit gap-1.5 font-normal"
-                  ><Paperclip class="size-3.5 shrink-0" />{{ part.filename || 'Attachment' }}</Badge
+              <div class="flex flex-col gap-2 text-sm leading-6">
+                <template
+                  v-for="(part, partIndex) in message.parts"
+                  :key="`${message.id}-${partIndex}`"
+                  ><p v-if="part.type === 'text' && message.role === 'user'">{{ part.text }}</p>
+                  <div
+                    v-else-if="part.type === 'text' && message.role === 'assistant'"
+                    v-html="renderAssistantMarkdown(part.text)"
+                  />
+                  <img
+                    v-else-if="part.type === 'file' && part.mediaType.startsWith('image/')"
+                    :src="part.url"
+                    :alt="part.filename || 'Attached image'"
+                    class="max-h-64 max-w-xs rounded-md"
+                  />
+                  <audio
+                    v-else-if="part.type === 'file' && part.mediaType.startsWith('audio/')"
+                    controls
+                    :src="part.url"
+                    class="w-full max-w-xs"
+                  />
+                  <video
+                    v-else-if="part.type === 'file' && part.mediaType.startsWith('video/')"
+                    controls
+                    :src="part.url"
+                    class="max-h-64 max-w-xs rounded-md"
+                  />
+                  <Badge
+                    v-else-if="part.type === 'file'"
+                    variant="outline"
+                    class="w-fit gap-1.5 font-normal"
+                    ><Paperclip class="size-3.5 shrink-0" />{{
+                      part.filename || 'Attachment'
+                    }}</Badge
+                  >
+                  <Badge
+                    v-else-if="part.type.startsWith('tool-')"
+                    variant="outline"
+                    class="w-fit font-normal"
+                    :data-state="(part as ToolPart).state"
+                    >{{ toolLabel(part as ToolPart) }}</Badge
+                  ></template
                 >
-                <Badge
-                  v-else-if="part.type.startsWith('tool-')"
-                  variant="outline"
-                  class="w-fit font-normal"
-                  :data-state="(part as ToolPart).state"
-                  >{{ toolLabel(part as ToolPart) }}</Badge
-                ></template
-              >
-            </div>
+              </div>
             </div>
           </article>
           <DelegatedSpecialistAside
@@ -471,15 +459,18 @@ onUnmounted(() => {
             :panels="specialistPanelList"
           />
         </div>
-        <div v-if="isBusy" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+        <div
+          v-if="isBusy"
+          class="flex items-center gap-2 text-sm text-muted-foreground"
+          role="status"
+        >
           Signal is thinking<span class="flex gap-1" aria-hidden="true"
             ><span class="thinking-dot size-1.5 rounded-full bg-current" /><span
               class="thinking-dot size-1.5 rounded-full bg-current" /><span
               class="thinking-dot size-1.5 rounded-full bg-current"
           /></span>
-        </div>
-      </TransitionGroup></ScrollArea
-    >
+        </div> </TransitionGroup
+    ></ScrollArea>
     <Alert v-if="error" variant="destructive" class="mx-5 mb-5 w-auto sm:mx-8"
       ><AlertDescription class="flex min-w-0 flex-wrap items-center justify-between gap-3"
         ><span class="min-w-0 flex-1 break-words">{{ chatErrorMessage(error) }}</span
@@ -592,28 +583,28 @@ onUnmounted(() => {
               class="absolute right-0 bottom-full z-20 mb-2 w-56 rounded-xl border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-[var(--shadow-material)]"
               aria-label="Chat metadata"
             >
-              <div class="flex items-center justify-between gap-3 py-1"
-                ><span class="text-muted-foreground">Context usage</span
-                ><span class="font-medium tabular-nums" :class="usageTone">{{ contextLabel }}</span></div
-              >
-              <div class="flex items-center justify-between gap-3 py-1"
-                ><span class="text-muted-foreground">Prompt tokens</span
-                ><span class="tabular-nums">{{ sessionMetrics.input_tokens }}</span></div
-              >
-              <div class="flex items-center justify-between gap-3 py-1"
-                ><span class="text-muted-foreground">Completion</span
-                ><span class="tabular-nums">{{ sessionMetrics.output_tokens }}</span></div
-              >
-              <div class="flex items-center justify-between gap-3 py-1"
-                ><span class="text-muted-foreground">Cache read</span
-                ><span class="tabular-nums">{{ sessionMetrics.cache_read_tokens }}</span></div
-              >
-              <div class="flex items-center justify-between gap-3 border-t py-1"
-                ><span class="text-muted-foreground">Total</span
+              <div class="flex items-center justify-between gap-3 py-1">
+                <span class="text-muted-foreground">Context usage</span
+                ><span class="font-medium tabular-nums" :class="usageTone">{{ contextLabel }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 py-1">
+                <span class="text-muted-foreground">Prompt tokens</span
+                ><span class="tabular-nums">{{ sessionMetrics.input_tokens }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 py-1">
+                <span class="text-muted-foreground">Completion</span
+                ><span class="tabular-nums">{{ sessionMetrics.output_tokens }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 py-1">
+                <span class="text-muted-foreground">Cache read</span
+                ><span class="tabular-nums">{{ sessionMetrics.cache_read_tokens }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 border-t py-1">
+                <span class="text-muted-foreground">Total</span
                 ><span class="tabular-nums"
                   >{{ sessionMetrics.total_tokens }} / {{ contextSize ?? 'Unavailable' }}</span
-                ></div
-              >
+                >
+              </div>
             </div>
           </span>
           <div class="grid size-9 shrink-0">

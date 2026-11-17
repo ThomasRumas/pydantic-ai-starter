@@ -37,7 +37,7 @@ def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
     )
 
 
-EXPECTED_PATHS = {"/api/agents", "/api/chat", "/api/models-info"}
+EXPECTED_PATHS = {"/api/agents", "/api/chat", "/api/models-info", "/health"}
 
 
 def test_app_exposes_public_routes() -> None:
@@ -46,6 +46,14 @@ def test_app_exposes_public_routes() -> None:
     assert "get" in paths["/api/agents"]
     assert "post" in paths["/api/chat"]
     assert "get" in paths["/api/models-info"]
+    assert "get" in paths["/health"]
+
+
+def test_health_reports_ok_without_authentication() -> None:
+    with TestClient(_app()) as client:
+        response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
 @given(
@@ -61,11 +69,23 @@ def test_app_is_fastapi() -> None:
     assert isinstance(_app(), FastAPI)
 
 
-def test_agents_returns_stable_names() -> None:
+def test_agents_returns_read_only_agent_views() -> None:
     with TestClient(_app()) as client:
-        response = client.get("/api/agents")
-    assert response.status_code == 200
-    assert response.json() == {"agents": ["orchestrator", "web_search", "custom_tools"]}
+        first = client.get("/api/agents")
+        again = client.get("/api/agents")
+    assert first.status_code == 200
+    assert first.json() == again.json()
+    body = first.json()
+    assert [agent["name"] for agent in body["agents"]] == [
+        "orchestrator",
+        "web_search",
+        "custom_tools",
+    ]
+    assert all(
+        agent["provider"] == "https://api.example/v1" and agent["default_model"] == "model"
+        for agent in body["agents"]
+    )
+    assert "key" not in first.text
 
 
 def test_agents_rejects_non_get_methods() -> None:

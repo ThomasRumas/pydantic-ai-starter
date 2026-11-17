@@ -123,17 +123,54 @@ async def _merge_stream(
         await broker.close()
         async for chunk in _drain_broker(broker):
             yield chunk
-    except Exception, asyncio.CancelledError:
+        await _close_stream(stream)
+    except Exception:
         await _settle_task(broker_task)
         await broker.close()
         async for chunk in _drain_broker(broker):
             yield chunk
+        await _settle_task(base_task)
+        await _close_stream(stream)
         raise
     finally:
-        await asyncio.gather(
-            _settle_task(base_task), _settle_task(broker_task), return_exceptions=True
-        )
-        await _close_stream(stream)
+        # Cancellation path (client disconnect): Starlette's task group re-injects
+        # cancellation into this task until it unwinds, so awaiting here would abort
+        # mid-cleanup and orphan the upstream read — the agent run, and its provider
+        # request, would keep streaming. Cancelling is synchronous: the SDK stream's
+        # teardown runs inside base_task and aborts the provider request there.
+        _cancel_pending(base_task)
+        _cancel_pending(broker_task)
+        _spawn_settled_close(stream, broker, base_task, broker_task)
+
+
+def _cancel_pending(task: asyncio.Task[object]) -> None:
+    if not task.done():
+        task.cancel()
+
+
+def _spawn_settled_close(
+    stream: AsyncIterator[BaseChunk],
+    broker: DelegationBroker,
+    *tasks: asyncio.Task[object],
+) -> None:
+    # A fresh task lives outside the cancelled scope, so its awaits run to completion.
+    task = asyncio.get_running_loop().create_task(_settled_close(stream, broker, *tasks))
+    task.add_done_callback(_consume_result)
+
+
+async def _settled_close(
+    stream: AsyncIterator[BaseChunk],
+    broker: DelegationBroker,
+    *tasks: asyncio.Task[object],
+) -> None:
+    await asyncio.gather(*tasks, return_exceptions=True)
+    await broker.close()
+    await _close_stream(stream)
+
+
+def _consume_result(task: asyncio.Task[None]) -> None:
+    if not task.cancelled():
+        task.exception()  # cleanup failures are not actionable; avoid never-retrieved warnings
 
 
 async def _settle_task(task: asyncio.Task[object]) -> None:

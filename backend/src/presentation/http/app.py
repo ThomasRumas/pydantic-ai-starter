@@ -25,6 +25,7 @@ from src.domain.errors import (
 )
 from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.presentation.http.api.routers import create_api_router
+from src.presentation.http.api.routers.health import create_health_router
 from src.presentation.http.errors import (
     handle_config_error,
     handle_file_too_large_error,
@@ -69,4 +70,6 @@ def create_app(
     ):
         app.exception_handler(error_type)(handler)
     app.include_router(create_api_router(), prefix="/api", tags=["api"])
+    # Probes expect /health at the root, so it is mounted outside the versioned /api router.
+    app.include_router(create_health_router(), tags=["health"])
     return app

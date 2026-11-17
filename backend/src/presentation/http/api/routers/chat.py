@@ -39,6 +39,17 @@ def _model_choice(payload: object) -> str | None:
     return model if isinstance(model, str) and model else None
 
 
+def _agent_model_choices(payload: object) -> dict[str, str]:
+    choices = payload.get("agent_models") if isinstance(payload, dict) else None
+    if not isinstance(choices, dict):
+        return {}
+    return {
+        name: model
+        for name, model in choices.items()
+        if isinstance(name, str) and isinstance(model, str) and model
+    }
+
+
 def create_chat_router() -> APIRouter:
     router = APIRouter()
 
@@ -67,6 +78,7 @@ def create_chat_router() -> APIRouter:
             session_id,
             specialist_event_sink=broker.publish,
             model_override=_model_choice(payload),
+            agent_models=_agent_model_choices(payload),
         )
         return await DelegationVercelAIAdapter.dispatch_request(
             request,

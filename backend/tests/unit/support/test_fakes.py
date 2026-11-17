@@ -10,9 +10,9 @@ from src.presentation.http.streaming.vercel import DelegationVercelAIAdapter
 from starlette.testclient import TestClient
 
 from tests.support.fakes import (
-    AGENT_NAMES_BODY,
     DETECTED_MODEL,
     FixedCatalog,
+    agents_body,
     build_test_app,
     canned_catalog,
 )
@@ -39,7 +39,9 @@ def test_shared_app_seam_answers_the_public_paths() -> None:
         agents = client.get("/api/agents")
         info = client.get("/api/models-info")
     assert agents.status_code == info.status_code == 200
-    assert agents.json() == AGENT_NAMES_BODY
+    assert agents.json() == agents_body(
+        "configured-model", (DETECTED_MODEL.name, DETECTED_MODEL.context_window)
+    )
     assert info.json() == _models_body(
         "configured-model", (DETECTED_MODEL.name, DETECTED_MODEL.context_window)
     )

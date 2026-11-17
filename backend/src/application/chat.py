@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 
 from src.application.configuration import ConfigurationResolver
@@ -52,16 +52,20 @@ class PrepareChatAgent:
         *,
         specialist_event_sink: Callable[[DelegationEvent], Awaitable[None]],
         model_override: str | None = None,
+        agent_models: Mapping[str, str] | None = None,
     ) -> tuple[object, RunObserver | None]:
         plan = PrepareChat(self.configuration).execute()
-        orchestrator = plan.orchestrator
-        if model_override:
-            available = {model.name for model in await self.model_catalog.discover(orchestrator)}
-            if model_override not in available:
+        selected = self._selected_roles(agent_models, model_override)
+        # ChatPlan fields are named after the AgentRole values, so one getattr/replace covers each.
+        for role, model in selected.items():
+            settings = getattr(plan, role.value)
+            available = {m.name for m in await self.model_catalog.discover(settings)}
+            if model not in available:
                 raise InvalidModelSelectionError(
-                    f'model "{model_override}" is not available from the orchestrator provider'
+                    f'agent "{role.value}": model "{model}" is not available from its provider'
                 )
-            orchestrator = replace(orchestrator, model=model_override)
+            plan = replace(plan, **{role.value: replace(settings, model=model)})
+        orchestrator = plan.orchestrator
         tracker = (
             self.tracker_factory(self.session_store.get_or_create(session_id))
             if session_id
@@ -88,3 +92,17 @@ class PrepareChatAgent:
             ),
             None,
         )
+
+    @staticmethod
+    def _selected_roles(
+        agent_models: Mapping[str, str] | None, model_override: str | None
+    ) -> dict[AgentRole, str]:
+        selected: dict[AgentRole, str] = {}
+        for name, model in (agent_models or {}).items():
+            try:
+                selected[AgentRole(name)] = model
+            except ValueError:
+                continue  # unknown agent names are not selections
+        if model_override:
+            selected[AgentRole.ORCHESTRATOR] = model_override  # the session-level choice wins
+        return selected

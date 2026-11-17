@@ -5,13 +5,14 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, ref } from 'vue'
 import type { UIMessage } from 'ai'
 import ChatPanel from './ChatPanel.vue'
+import { useAgentPreferencesStore } from '../../stores/agent-preferences/agent-preferences'
 import { useSessionStore } from '../../stores/session/session.ts'
 import { SessionDatabase } from '../../services/session/session.database'
 
 const messages = vi.hoisted(() => ({ value: [] as unknown[] }))
 const status = ref('ready')
 const error = ref<Error | undefined>()
-const fetchMock = vi.fn<() => Promise<{ ok: boolean; json: () => Promise<unknown> }>>()
+const fetchMock = vi.fn<(url: string) => Promise<{ ok: boolean; json: () => Promise<unknown> }>>()
 const sendMessage = vi
   .fn<({ text }: { text: string }) => Promise<void>>()
   .mockResolvedValue(undefined)
@@ -117,6 +118,46 @@ describe('ChatPanel', () => {
     )
   })
 
+  it('carries saved agent model preferences in the chat transport body', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/api/agents')
+        ? {
+            ok: true,
+            json: async () => ({
+              agents: [
+                {
+                  name: 'web_search',
+                  provider: 'https://api.example/v1',
+                  default_model: 'model-a',
+                  models: [{ id: 'model-a' }, { id: 'model-b' }],
+                },
+              ],
+            }),
+          }
+        : {
+            ok: true,
+            json: async () => ({ models: [{ id: 'model-a' }, { id: 'model-b' }] }),
+          },
+    )
+    const preferences = useAgentPreferencesStore()
+    await preferences.load()
+    preferences.setModel('web_search', 'model-b')
+    mount(ChatPanel)
+
+    const request = transportOptions.prepareSendMessagesRequest?.({
+      id: 'chat',
+      messages: [],
+      trigger: 'submit-message',
+      messageId: 'message',
+    })
+
+    expect(request?.body).toEqual(
+      expect.objectContaining({ agent_models: { web_search: 'model-b' } }),
+    )
+  })
+
   it('omits the model from the chat transport body when the server default is selected', async () => {
     const store = useSessionStore()
     store.createSession()
@@ -133,9 +174,7 @@ describe('ChatPanel', () => {
       messageId: 'message',
     })
     expect(request?.body).toEqual(expect.objectContaining({ id: 'chat' }))
-    const body: { model?: unknown } | undefined = request?.body as
-      | { model?: unknown }
-      | undefined
+    const body: { model?: unknown } | undefined = request?.body as { model?: unknown } | undefined
     expect(body?.model).toBeUndefined()
   })
 
@@ -347,9 +386,24 @@ describe('ChatPanel', () => {
         role: 'user',
         parts: [
           { type: 'text', text: 'look' },
-          { type: 'file', url: 'data:image/png;base64,QUJD', mediaType: 'image/png', filename: 'diagram.png' },
-          { type: 'file', url: 'data:audio/mpeg;base64,QUJD', mediaType: 'audio/mpeg', filename: 'a.mp3' },
-          { type: 'file', url: 'data:application/pdf;base64,QUJD', mediaType: 'application/pdf', filename: 'report.pdf' },
+          {
+            type: 'file',
+            url: 'data:image/png;base64,QUJD',
+            mediaType: 'image/png',
+            filename: 'diagram.png',
+          },
+          {
+            type: 'file',
+            url: 'data:audio/mpeg;base64,QUJD',
+            mediaType: 'audio/mpeg',
+            filename: 'a.mp3',
+          },
+          {
+            type: 'file',
+            url: 'data:application/pdf;base64,QUJD',
+            mediaType: 'application/pdf',
+            filename: 'report.pdf',
+          },
         ],
       },
     ] as unknown as UIMessage[])
@@ -357,7 +411,9 @@ describe('ChatPanel', () => {
     const wrapper = mount(ChatPanel)
     await vi.waitFor(() => expect(wrapper.find('[data-role="user"] img').exists()).toBe(true))
 
-    expect(wrapper.get('[data-role="user"] img').attributes('src')).toBe('data:image/png;base64,QUJD')
+    expect(wrapper.get('[data-role="user"] img').attributes('src')).toBe(
+      'data:image/png;base64,QUJD',
+    )
     expect(wrapper.get('[data-role="user"] img').attributes('alt')).toBe('diagram.png')
     const audio = wrapper.get('[data-role="user"] audio')
     expect(audio.attributes('controls')).toBeDefined()
@@ -1062,7 +1118,12 @@ describe('ChatPanel', () => {
     const stored = await new SessionDatabase().read(session.id)
     expect(stored?.messages[0]?.parts).toEqual([
       { type: 'text', text: 'look' },
-      { type: 'file', url: 'data:audio/mpeg;base64,QUJD', mediaType: 'audio/mpeg', filename: 'a.mp3' },
+      {
+        type: 'file',
+        url: 'data:audio/mpeg;base64,QUJD',
+        mediaType: 'audio/mpeg',
+        filename: 'a.mp3',
+      },
     ])
     wrapper.unmount()
 
@@ -1076,5 +1137,4 @@ describe('ChatPanel', () => {
       expect(rehydratedWrapper.find('[data-role="user"] audio').exists()).toBe(true),
     )
   })
-
 })
