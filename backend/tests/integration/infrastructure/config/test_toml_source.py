@@ -41,10 +41,8 @@ def test_loads_layered_configuration_and_applies_overrides(tmp_path: Path) -> No
         'api_key = "shared"\n'
         f'base_url = "{VALID_URL}"\n'
         'model = "shared"\n'
-        "context_window = 100\n"
         "[agents.web_search]\n"
-        'model = "search"\n'
-        "context_window = 200\n",
+        'model = "search"\n',
         encoding="utf-8",
     )
 
@@ -52,7 +50,7 @@ def test_loads_layered_configuration_and_applies_overrides(tmp_path: Path) -> No
 
     resolver = ConfigurationResolver(config)
     assert resolver.resolve(AgentRole.WEB_SEARCH).model == "search"
-    assert resolver.resolve(AgentRole.WEB_SEARCH).context_window == 200
+    assert resolver.resolve(AgentRole.WEB_SEARCH).context_window == 64_000
     assert resolver.resolve(AgentRole.CUSTOM_TOOLS).model == "shared"
 
 
@@ -65,6 +63,11 @@ def test_rejects_unknown_agent_or_configuration_key() -> None:
     with pytest.raises(ValidationError):
         AgentSettingsSchema.model_validate(
             {"api_key": "secret", "base_url": VALID_URL, "unexpected": "value"}
+        )
+    # context_window is no longer configurable: model metadata decides it
+    with pytest.raises(ValidationError):
+        AgentSettingsSchema.model_validate(
+            {"api_key": "secret", "base_url": VALID_URL, "context_window": 4096}
         )
 
 
@@ -81,6 +84,17 @@ def test_invalid_toml_raises(tmp_path: Path) -> None:
         load_configuration(path)
 
 
+def test_model_field_is_optional(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(f'[defaults]\napi_key = "secret"\nbase_url = "{VALID_URL}"\n', encoding="utf-8")
+
+    config = load_configuration(path)
+
+    assert config.defaults.model is None
+    assert ConfigurationResolver(config).resolve(AgentRole.ORCHESTRATOR).model is None
+
+
 def test_example_config_is_valid() -> None:
     config = load_configuration(Path(__file__).resolve().parents[4] / "config.example.toml")
-    assert config.defaults.model
+    # the example omits `model`: startup discovery selects the provider's first model
+    assert config.defaults.model is None

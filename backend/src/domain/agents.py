@@ -24,7 +24,9 @@ class AgentSettings:
 
     api_key: str = field(repr=False)
     base_url: str
-    model: str
+    # None means "not configured": startup discovery selects the provider's first model.
+    model: str | None = None
+    # Internal fallback for providers whose model metadata reports no context window.
     context_window: int = 64_000
 
 

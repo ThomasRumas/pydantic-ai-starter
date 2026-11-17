@@ -12,6 +12,7 @@ from src.domain.errors import (
     ConfigError,
     DomainError,
     FileTooLargeError,
+    InvalidModelSelectionError,
     ModelCatalogError,
     UnknownAgentError,
 )
@@ -23,12 +24,19 @@ from src.presentation.http.app import create_app
 from src.presentation.http.errors import ErrorPayload
 from starlette.testclient import TestClient
 
-DOMAIN_ERRORS = (ModelCatalogError, UnknownAgentError, ConfigError, FileTooLargeError)
+DOMAIN_ERRORS = (
+    ModelCatalogError,
+    UnknownAgentError,
+    ConfigError,
+    FileTooLargeError,
+    InvalidModelSelectionError,
+)
 EXPECTED: dict[type[DomainError], tuple[int, str, str]] = {
     ModelCatalogError: (503, "model_catalog_unavailable", "Model catalog unavailable"),
     UnknownAgentError: (400, "unknown_agent", "Unknown agent"),
     ConfigError: (500, "configuration_unavailable", "Configuration unavailable"),
     FileTooLargeError: (413, "file_too_large", "File too large"),
+    InvalidModelSelectionError: (400, "invalid_model_selection", "Invalid model selection"),
 }
 
 
@@ -42,7 +50,7 @@ def _app(
         async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
             if catalog_failure is not None:
                 raise catalog_failure
-            return [ModelMetadata(settings.model)]
+            return [ModelMetadata("model")]
 
     def builder(settings: AgentSettings, **kwargs: Any) -> object:
         return object()

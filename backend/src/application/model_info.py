@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import cast
 
 from src.application.ports import ModelCatalog
 from src.domain.agents import AgentRole, AgentSettings
@@ -25,5 +26,6 @@ class GetModelInfo:
         settings = self.resolve_settings(AgentRole.ORCHESTRATOR)
         return ModelCatalogInfo(
             models=await self.catalog.discover(settings),
-            active_model=settings.model,
+            # Startup model discovery guarantees a concrete model.
+            active_model=cast(str, settings.model),
         )

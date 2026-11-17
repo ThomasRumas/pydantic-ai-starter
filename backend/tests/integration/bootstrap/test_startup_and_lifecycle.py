@@ -7,7 +7,7 @@ import httpx
 import pytest
 from src.bootstrap import get_app
 from src.domain.agents import AgentConfiguration, AgentSettings
-from src.domain.errors import ConfigError
+from src.domain.errors import ConfigError, ModelCatalogError
 from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
@@ -18,18 +18,17 @@ from src.presentation.http.app import create_app
 from starlette.testclient import TestClient
 
 BASE_URL = "https://api.openai.com/v1"
+ALT_BASE_URL = "https://alt.example/v1"
 MODEL_URL = f"{BASE_URL}/models"
+ALT_MODEL_URL = f"{ALT_BASE_URL}/models"
 AGENTS_BODY = {"agents": ["orchestrator", "web_search", "custom_tools"]}
 
 LAYERED_TOML = (
     "[defaults]\n"
-    f'api_key = "sk-default"\nbase_url = "{BASE_URL}"\nmodel = "default-model"\n'
-    "context_window = 1024\n"
-    '[agents.orchestrator]\nmodel = "orchestrator-model"\ncontext_window = 2048\n'
+    f'api_key = "sk-default"\nbase_url = "{BASE_URL}"\n'
+    '[agents.orchestrator]\nmodel = "orchestrator-model"\n'
 )
-FLAT_TOML = (
-    f'api_key = "sk-flat"\nbase_url = "{BASE_URL}"\nmodel = "flat-model"\ncontext_window = 8192\n'
-)
+FLAT_TOML = f'api_key = "sk-flat"\nbase_url = "{BASE_URL}"\nmodel = "flat-model"\n'
 
 
 def _models_body(model_id: str, context_size: int) -> dict[str, object]:
@@ -42,7 +41,6 @@ def _models_body(model_id: str, context_size: int) -> dict[str, object]:
                 "output_modalities": ["text"],
             }
         ],
-        # each provider fake below lists exactly the configured orchestrator model
         "active_model": model_id,
         "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
     }
@@ -89,12 +87,17 @@ def _inject_shared_client(monkeypatch, models: dict[str, int], events: list[str]
     )
 
 
-def test_configuration_is_read_once_at_startup(tmp_path: Path, monkeypatch) -> None:
+def _app_at_startup(tmp_path: Path, monkeypatch, toml: str) -> Path:
     path = tmp_path / "config.toml"
-    path.write_text(LAYERED_TOML, encoding="utf-8")
+    path.write_text(toml, encoding="utf-8")
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
     monkeypatch.setenv("CONFIG_PATH", str(path))
     get_settings.cache_clear()
+    return path
+
+
+def test_configuration_is_read_once_at_startup(tmp_path: Path, monkeypatch) -> None:
+    path = _app_at_startup(tmp_path, monkeypatch, LAYERED_TOML)
 
     events: list[str] = []
     _inject_shared_client(monkeypatch, {"orchestrator-model": 2048}, events)
@@ -114,7 +117,101 @@ def test_configuration_is_read_once_at_startup(tmp_path: Path, monkeypatch) -> N
     assert agents.json() == agents_again.json() == AGENTS_BODY
     assert info.status_code == info_again.status_code == 200
     assert info.json() == info_again.json() == _models_body("orchestrator-model", 2048)
-    assert events == [f"request {MODEL_URL}", f"request {MODEL_URL}", "aclose"]
+    # EC: one /models query at startup serves every later request.
+    assert events == [f"request {MODEL_URL}", "aclose"]
+
+
+def test_provider_is_discovered_once_per_effective_configuration(
+    tmp_path: Path, monkeypatch
+) -> None:
+    toml = (
+        "[defaults]\n"
+        f'api_key = "sk-default"\nbase_url = "{BASE_URL}"\n'
+        f'[agents.web_search]\napi_key = "sk-search"\nbase_url = "{ALT_BASE_URL}"\n'
+    )
+    _app_at_startup(tmp_path, monkeypatch, toml)
+
+    events: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        events.append(f"request {request.url}")
+        return httpx.Response(200, json={"data": [{"id": "model-0"}]})
+
+    monkeypatch.setattr(
+        "src.bootstrap.AsyncClient",
+        lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs),
+    )
+
+    with TestClient(get_app()) as client:
+        # agents inheriting [defaults] reuse its discovered list: no further provider query
+        for _ in range(3):
+            assert client.get("/api/models-info").status_code == 200
+
+    assert events == [f"request {MODEL_URL}", f"request {ALT_MODEL_URL}"]
+
+
+def test_unconfigured_model_defaults_to_the_first_discovered(tmp_path: Path, monkeypatch) -> None:
+    toml = f'[defaults]\napi_key = "sk-default"\nbase_url = "{BASE_URL}"\n'
+    _app_at_startup(tmp_path, monkeypatch, toml)
+
+    events: list[str] = []
+    _inject_shared_client(monkeypatch, {"first-model": 4096, "second-model": 1024}, events)
+    _record_shutdown(monkeypatch, events)
+
+    with TestClient(get_app()) as client:
+        info = client.get("/api/models-info")
+
+    assert info.status_code == 200
+    assert info.json()["active_model"] == "first-model"
+    assert events == [f"request {MODEL_URL}", "aclose"]
+
+
+def test_configured_model_absent_from_provider_fails_startup(tmp_path: Path, monkeypatch) -> None:
+    toml = f'[defaults]\napi_key = "sk-default"\nbase_url = "{BASE_URL}"\nmodel = "absent-model"\n'
+    _app_at_startup(tmp_path, monkeypatch, toml)
+    _inject_shared_client(monkeypatch, {"present-model": 1024}, [])
+
+    # EC: a meaningful configuration error, and the agent never runs on a hardcoded fallback.
+    with pytest.raises(ConfigError, match="absent-model"), TestClient(get_app()):
+        pass
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({"data": []}, id="empty-list"),
+        pytest.param({"unexpected": "shape"}, id="invalid-shape"),
+    ],
+)
+def test_unusable_model_list_fails_startup(
+    tmp_path: Path, monkeypatch, payload: dict[str, object]
+) -> None:
+    _app_at_startup(tmp_path, monkeypatch, FLAT_TOML)
+    monkeypatch.setattr(
+        "src.bootstrap.AsyncClient",
+        lambda **kwargs: httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+            **kwargs,
+        ),
+    )
+
+    with pytest.raises(ModelCatalogError), TestClient(get_app()):
+        pass
+
+
+def test_unreachable_provider_fails_startup(tmp_path: Path, monkeypatch) -> None:
+    _app_at_startup(tmp_path, monkeypatch, FLAT_TOML)
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    monkeypatch.setattr(
+        "src.bootstrap.AsyncClient",
+        lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(unreachable), **kwargs),
+    )
+
+    with pytest.raises(ModelCatalogError), TestClient(get_app()):
+        pass
 
 
 def test_missing_configuration_fails_at_startup(tmp_path: Path, monkeypatch) -> None:
@@ -155,10 +252,7 @@ def test_config_path_selects_the_file_at_startup(tmp_path: Path, monkeypatch) ->
 
 
 def test_shared_client_closed_once_at_shutdown(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("CORS_ORIGINS", raising=False)
-    (tmp_path / "config.toml").write_text(LAYERED_TOML, encoding="utf-8")
-    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "config.toml"))
-    get_settings.cache_clear()
+    _app_at_startup(tmp_path, monkeypatch, LAYERED_TOML)
 
     events: list[str] = []
     _inject_shared_client(monkeypatch, {"orchestrator-model": 2048}, events)

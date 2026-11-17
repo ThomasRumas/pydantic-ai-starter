@@ -14,6 +14,7 @@ from src.presentation.http.dependencies import (
     AgentBuilderDep,
     ConfigurationDep,
     MaxUploadBytesDep,
+    ModelCatalogDep,
     RunObserverFactoryDep,
     SessionIdDep,
     SessionStoreDep,
@@ -49,17 +50,19 @@ def create_chat_router() -> APIRouter:
         session_store: SessionStoreDep,
         agent_builder: AgentBuilderDep,
         tracker_factory: RunObserverFactoryDep,
+        model_catalog: ModelCatalogDep,
         max_upload_bytes: MaxUploadBytesDep,
     ) -> Response:
         broker = DelegationBroker()
         request.state.delegation_broker = broker
         payload = await _chat_payload(request)
         GuardChatUploads(max_upload_bytes).execute(payload)
-        agent, observer = PrepareChatAgent(
+        agent, observer = await PrepareChatAgent(
             configuration,
             session_store=session_store,
             agent_builder=agent_builder,
             tracker_factory=tracker_factory,
+            model_catalog=model_catalog,
         ).execute(
             session_id,
             specialist_event_sink=broker.publish,

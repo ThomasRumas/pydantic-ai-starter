@@ -19,6 +19,7 @@ from src.domain.agents import AgentConfiguration
 from src.domain.errors import (
     ConfigError,
     FileTooLargeError,
+    InvalidModelSelectionError,
     ModelCatalogError,
     UnknownAgentError,
 )
@@ -27,6 +28,7 @@ from src.presentation.http.api.routers import create_api_router
 from src.presentation.http.errors import (
     handle_config_error,
     handle_file_too_large_error,
+    handle_invalid_model_selection_error,
     handle_model_catalog_error,
     handle_request_validation_error,
     handle_unknown_agent_error,
@@ -60,6 +62,7 @@ def create_app(
     app.exception_handler(RequestValidationError)(handle_request_validation_error)
     for error_type, handler in (
         (ModelCatalogError, handle_model_catalog_error),
+        (InvalidModelSelectionError, handle_invalid_model_selection_error),
         (UnknownAgentError, handle_unknown_agent_error),
         (ConfigError, handle_config_error),
         (FileTooLargeError, handle_file_too_large_error),

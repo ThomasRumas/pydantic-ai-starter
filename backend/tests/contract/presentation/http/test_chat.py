@@ -87,7 +87,9 @@ RUN_INPUT = json.dumps(
     {
         "trigger": "submit-message",
         "id": "conversation-1",
-        "messages": [{"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}],
+        "messages": [
+            {"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}
+        ],
     }
 ).encode()
 SESSION_ID = "019ba8f9-7c1e-4f6a-9d0e-55f9d9b0f4c2"
@@ -106,7 +108,9 @@ def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None
     def builder(settings: AgentSettings, **kwargs):
         tracker = kwargs.get("tracker")
         capabilities = [tracker.build_hooks()] if tracker is not None else []
-        return Agent("test", name="orchestrator_agent", instructions="hi", capabilities=capabilities)
+        return Agent(
+            "test", name="orchestrator_agent", instructions="hi", capabilities=capabilities
+        )
 
     app = create_app(
         cors_origins=DEFAULT_CORS_ORIGINS,
@@ -123,7 +127,11 @@ def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.text.rstrip("\n").endswith("data: [DONE]")
-    payloads = [json.loads(frame.removeprefix("data: ")) for frame in response.text.split("\n\n") if frame.startswith("data: {")]
+    payloads = [
+        json.loads(frame.removeprefix("data: "))
+        for frame in response.text.split("\n\n")
+        if frame.startswith("data: {")
+    ]
     metrics = [payload for payload in payloads if payload["type"] == "data-session-metrics"]
     assert len(metrics) == int(with_session)
     if with_session:
@@ -143,7 +151,7 @@ def test_chat_body_model_override_reaches_the_builder(monkeypatch) -> None:
 
     class Catalog:
         async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
-            return [ModelMetadata("model")]
+            return [ModelMetadata("model"), ModelMetadata("selected-model")]
 
     def builder(settings: AgentSettings, **kwargs):
         builder_calls.append({"settings": settings, **kwargs})
@@ -234,12 +242,75 @@ def test_chat_falls_back_to_the_configured_model_for_untrusted_model_values(mode
     assert builder_calls[0]["settings"].model == "configured"
 
 
+def _override_app(discovered: list[str]) -> tuple[FastAPI, list[dict]]:
+    settings = AgentSettings("key", "https://provider.example/v1", "configured")
+    builder_calls: list[dict] = []
+
+    class Catalog:
+        async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+            return [ModelMetadata(name) for name in discovered]
+
+    def builder(settings: AgentSettings, **kwargs):
+        builder_calls.append({"settings": settings})
+        return Agent("test", name="orchestrator_agent", instructions="hi")
+
+    app = create_app(
+        cors_origins=DEFAULT_CORS_ORIGINS,
+        configuration=AgentConfiguration(settings),
+        session_store=InMemorySessionMetricsStore(),
+        model_catalog=Catalog(),
+        agent_builder=builder,
+        tracker_factory=lambda session: RunTracker(session=session),
+    )
+    return app, builder_calls
+
+
+def _override_body(model: object) -> str:
+    return json.dumps(
+        {
+            "trigger": "submit-message",
+            "id": "conversation-1",
+            "messages": [
+                {"role": "user", "parts": [{"type": "text", "text": "hi"}], "id": "message-1"}
+            ],
+            "model": model,
+        }
+    )
+
+
+def test_chat_rejects_a_model_the_orchestrator_provider_has_not_discovered() -> None:
+    app, builder_calls = _override_app(["discovered"])
+
+    with TestClient(app) as client:
+        response = client.post("/api/chat", content=_override_body("not-discovered"))
+
+    assert response.status_code == 400
+    assert response.json()["type"] == "invalid_model_selection"
+    assert builder_calls == []  # the rejected selection never reaches an agent
+
+
+@hypothesis_settings(deadline=None, max_examples=25)
+@given(model=st.text(max_size=40))
+def test_chat_validates_every_string_model_override_against_the_discovered_models(
+    model: str,
+) -> None:
+    app, builder_calls = _override_app(["discovered"])
+
+    with TestClient(app) as client:
+        response = client.post("/api/chat", content=_override_body(model))
+
+    # empty is not a selection; any other string must have been discovered at startup
+    accepted = model in ("", "discovered")
+    assert response.status_code == (200 if accepted else 400)
+    assert len(builder_calls) == int(accepted)
+
+
 def _adapter_app(max_upload_bytes: int = 5 * 1024 * 1024) -> FastAPI:
     settings = AgentSettings("key", "https://provider.example/v1", "model")
 
     class Catalog:
         async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
-            return [ModelMetadata("model")]
+            return [ModelMetadata("model"), ModelMetadata("other")]
 
     return create_app(
         cors_origins=DEFAULT_CORS_ORIGINS,
@@ -349,7 +420,9 @@ def test_chat_rejects_a_file_part_the_client_claimed_was_small_enough(monkeypatc
     with TestClient(_adapter_app(max_upload_bytes=63)) as client:
         response = client.post("/api/chat", content=body)
 
-    assert response.status_code == 413  # the size guard runs before dispatch, whatever the client says
+    assert (
+        response.status_code == 413
+    )  # the size guard runs before dispatch, whatever the client says
     dispatch.assert_not_awaited()
 
 

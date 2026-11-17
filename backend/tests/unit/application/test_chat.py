@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from src.application.chat import PrepareChat, PrepareChatAgent
 from src.application.ports import RunObserver
@@ -7,11 +9,23 @@ from src.domain.agents import (
     AgentSettings,
     AgentSettingsOverride,
 )
+from src.domain.errors import InvalidModelSelectionError
+from src.domain.model_info import ModelMetadata
 from src.domain.run import RunOutcome
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 
 SESSION_ID = "019ba8f9-7c1e-4f6a-9d0e-55f9d9b0f4c2"
+
+
+class Catalog:
+    """ModelCatalog port fake serving a fixed discovered list."""
+
+    def __init__(self, *names: str) -> None:
+        self._models = [ModelMetadata(name) for name in names]
+
+    async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
+        return self._models
 
 
 def test_prepare_chat_resolves_all_agent_roles() -> None:
@@ -24,7 +38,9 @@ def test_prepare_chat_resolves_all_agent_roles() -> None:
     assert plan.custom_tools == defaults
 
 
-def _prepare_agent(with_session: bool, store: InMemorySessionMetricsStore) -> tuple[object, list[dict], RunObserver | None]:
+def _prepare_agent(
+    with_session: bool, store: InMemorySessionMetricsStore
+) -> tuple[object, list[dict], RunObserver | None]:
     settings = AgentSettings("key", "https://api.example/v1", "default", 64_000)
     calls: list[dict] = []
 
@@ -35,20 +51,25 @@ def _prepare_agent(with_session: bool, store: InMemorySessionMetricsStore) -> tu
     async def sink(_event) -> None:
         return None
 
-    agent, observer = PrepareChatAgent(
-        AgentConfiguration(settings),
-        session_store=store,
-        agent_builder=builder,
-        tracker_factory=lambda session: RunTracker(session=session),
-    ).execute(
-        SESSION_ID if with_session else None,
-        specialist_event_sink=sink,
+    agent, observer = asyncio.run(
+        PrepareChatAgent(
+            AgentConfiguration(settings),
+            session_store=store,
+            agent_builder=builder,
+            tracker_factory=lambda session: RunTracker(session=session),
+            model_catalog=Catalog("default"),
+        ).execute(
+            SESSION_ID if with_session else None,
+            specialist_event_sink=sink,
+        )
     )
     return agent, calls, observer
 
 
 def test_prepare_chat_agent_omits_observer_without_session_id() -> None:
-    _agent, calls, observer = _prepare_agent(with_session=False, store=InMemorySessionMetricsStore())
+    _agent, calls, observer = _prepare_agent(
+        with_session=False, store=InMemorySessionMetricsStore()
+    )
     assert len(calls) == 1
     assert "tracker" not in calls[0]
     assert "context_window" not in calls[0]
@@ -69,9 +90,13 @@ def test_prepare_chat_agent_returns_the_framework_neutral_observer() -> None:
 
 
 @pytest.mark.parametrize("with_session", [False, True], ids=["no-session", "session"])
-def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(with_session: bool) -> None:
+def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(
+    with_session: bool,
+) -> None:
     defaults = AgentSettings("key", "https://api.example/v1", "default", 64_000)
-    configuration = AgentConfiguration(defaults, {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search")})
+    configuration = AgentConfiguration(
+        defaults, {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search")}
+    )
     calls: list[dict] = []
 
     def builder(settings, **kwargs):
@@ -81,15 +106,18 @@ def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(with
     async def sink(_event) -> None:
         return None
 
-    PrepareChatAgent(
-        configuration,
-        session_store=InMemorySessionMetricsStore(),
-        agent_builder=builder,
-        tracker_factory=lambda session: RunTracker(session=session),
-    ).execute(
-        SESSION_ID if with_session else None,
-        specialist_event_sink=sink,
-        model_override="selected-model",
+    asyncio.run(
+        PrepareChatAgent(
+            configuration,
+            session_store=InMemorySessionMetricsStore(),
+            agent_builder=builder,
+            tracker_factory=lambda session: RunTracker(session=session),
+            model_catalog=Catalog("default", "selected-model"),
+        ).execute(
+            SESSION_ID if with_session else None,
+            specialist_event_sink=sink,
+            model_override="selected-model",
+        )
     )
 
     assert calls[0]["settings"].model == "selected-model"
@@ -101,8 +129,7 @@ def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(with
     assert defaults.model == "default"  # the shared configuration object is never mutated
 
 
-@pytest.mark.parametrize("model_override", [None, ""])
-def test_prepare_chat_agent_keeps_configured_model_for_absent_override(model_override: str | None) -> None:
+def test_prepare_chat_agent_rejects_a_model_absent_from_the_discovered_list() -> None:
     calls: list[dict] = []
 
     def builder(settings, **kwargs):
@@ -112,15 +139,49 @@ def test_prepare_chat_agent_keeps_configured_model_for_absent_override(model_ove
     async def sink(_event) -> None:
         return None
 
-    PrepareChatAgent(
-        AgentConfiguration(AgentSettings("key", "https://api.example/v1", "default")),
-        session_store=InMemorySessionMetricsStore(),
-        agent_builder=builder,
-        tracker_factory=lambda session: RunTracker(session=session),
-    ).execute(
-        None,
-        specialist_event_sink=sink,
-        model_override=model_override,
+    with pytest.raises(InvalidModelSelectionError, match="not-discovered"):
+        asyncio.run(
+            PrepareChatAgent(
+                AgentConfiguration(AgentSettings("key", "https://api.example/v1", "default")),
+                session_store=InMemorySessionMetricsStore(),
+                agent_builder=builder,
+                tracker_factory=lambda session: RunTracker(session=session),
+                model_catalog=Catalog("default", "discovered"),
+            ).execute(
+                None,
+                specialist_event_sink=sink,
+                model_override="not-discovered",
+            )
+        )
+
+    assert calls == []  # the active model is untouched when the selection is rejected
+
+
+@pytest.mark.parametrize("model_override", [None, ""])
+def test_prepare_chat_agent_keeps_configured_model_for_absent_override(
+    model_override: str | None,
+) -> None:
+    calls: list[dict] = []
+
+    def builder(settings, **kwargs):
+        calls.append({"settings": settings, **kwargs})
+        return object()
+
+    async def sink(_event) -> None:
+        return None
+
+    asyncio.run(
+        PrepareChatAgent(
+            AgentConfiguration(AgentSettings("key", "https://api.example/v1", "default")),
+            session_store=InMemorySessionMetricsStore(),
+            agent_builder=builder,
+            tracker_factory=lambda session: RunTracker(session=session),
+            model_catalog=Catalog("default"),
+        ).execute(
+            None,
+            specialist_event_sink=sink,
+            model_override=model_override,
+        )
     )
 
     assert calls[0]["settings"].model == "default"

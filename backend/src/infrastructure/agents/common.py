@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from pydantic_ai import Agent, RunContext, Tool
 from pydantic_ai.capabilities import Hooks, PrepareTools
@@ -70,7 +70,8 @@ def build_configured_agent(
     on_usage: OnUsage | None = None,
 ) -> Agent:
     provider = OpenAIProvider(base_url=settings.base_url, api_key=settings.api_key)
-    model = OpenAIChatModel(settings.model, provider=provider)
+    # Startup model discovery guarantees a concrete model before agents are built.
+    model = OpenAIChatModel(cast(str, settings.model), provider=provider)
     capabilities: list[Any] = [PrepareTools(prepare_tools)]
     if tracker is not None:
         capabilities.append(tracker.build_hooks())

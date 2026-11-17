@@ -22,7 +22,7 @@ def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
 
     class Catalog:
         async def discover(self, settings: AgentSettings) -> list[ModelMetadata]:
-            return [ModelMetadata(settings.model)]
+            return [ModelMetadata("model")]
 
     def builder(settings: AgentSettings, **kwargs: Any) -> object:
         return object()

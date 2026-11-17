@@ -9,30 +9,19 @@ api_key = "sk-your-api-key"
 # "https://api.openai.com/v1" for OpenAI itself.
 base_url = "https://api.openai.com/v1"
 
-# Model name served at that endpoint.
-model = "gpt-4o-mini"
-
-# Fallback context window (in tokens) for endpoints that do not report
-# `n_ctx` in their `/models` response. Used for context compaction and the
-# usage gauge. Optional; defaults to 64000 when omitted.
-context_window = 64000
+# Model name served at that endpoint. Optional: when omitted, the first model
+# reported by the provider's /models endpoint at startup is used.
+# model = "gpt-4o-mini"
 
 # Optional per-agent overrides. Supported names: orchestrator, web_search,
 # custom_tools. Omit any field to inherit it from [defaults].
 [agents.orchestrator]
 # api_key = "sk-orchestrator-key"
-# base_url = "https://api.openai.com/v1"
-# model = "gpt-4o-mini"
-# context_window = 64000
+# base_url = "https://custom-provider.example.com/v1"
+# model = "custom-model"
 
 [agents.web_search]
-# api_key = "sk-search-key"
-# base_url = "https://api.openai.com/v1"
-# model = "gpt-4o-mini"
-# context_window = 64000
+# Inherits provider settings from defaults.
 
 [agents.custom_tools]
-# api_key = "sk-tools-key"
-# base_url = "https://api.openai.com/v1"
-# model = "gpt-4o-mini"
-# context_window = 64000
+# Inherits provider settings from defaults.

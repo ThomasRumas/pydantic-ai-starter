@@ -6,9 +6,16 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 
 from src.application.configuration import ConfigurationResolver
-from src.application.ports import AgentBuilder, RunObserver, RunObserverFactory, SessionMetricsStore
+from src.application.ports import (
+    AgentBuilder,
+    ModelCatalog,
+    RunObserver,
+    RunObserverFactory,
+    SessionMetricsStore,
+)
 from src.domain.agents import AgentConfiguration, AgentRole, AgentSettings
 from src.domain.delegation import DelegationEvent
+from src.domain.errors import InvalidModelSelectionError
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,8 +44,9 @@ class PrepareChatAgent:
     session_store: SessionMetricsStore
     agent_builder: AgentBuilder
     tracker_factory: RunObserverFactory
+    model_catalog: ModelCatalog
 
-    def execute(
+    async def execute(
         self,
         session_id: str | None,
         *,
@@ -46,11 +54,14 @@ class PrepareChatAgent:
         model_override: str | None = None,
     ) -> tuple[object, RunObserver | None]:
         plan = PrepareChat(self.configuration).execute()
-        orchestrator = (
-            replace(plan.orchestrator, model=model_override)
-            if model_override
-            else plan.orchestrator
-        )
+        orchestrator = plan.orchestrator
+        if model_override:
+            available = {model.name for model in await self.model_catalog.discover(orchestrator)}
+            if model_override not in available:
+                raise InvalidModelSelectionError(
+                    f'model "{model_override}" is not available from the orchestrator provider'
+                )
+            orchestrator = replace(orchestrator, model=model_override)
         tracker = (
             self.tracker_factory(self.session_store.get_or_create(session_id))
             if session_id

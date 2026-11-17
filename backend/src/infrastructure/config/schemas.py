@@ -20,15 +20,14 @@ class AgentSettingsSchema(BaseModel):
 
     api_key: SecretStr = Field(min_length=1)
     base_url: HttpUrl
-    model: str = Field("gpt-4o-mini", min_length=1)
-    context_window: int = Field(64_000, ge=1)
+    # Optional: startup discovery selects the provider's first model when omitted.
+    model: str | None = Field(default=None, min_length=1)
 
     def to_domain(self) -> AgentSettings:
         return AgentSettings(
             api_key=self.api_key.get_secret_value(),
             base_url=str(self.base_url),
             model=self.model,
-            context_window=self.context_window,
         )
 
 
@@ -40,14 +39,12 @@ class AgentSettingsOverrideSchema(BaseModel):
     api_key: SecretStr | None = Field(default=None, min_length=1)
     base_url: HttpUrl | None = None
     model: str | None = Field(default=None, min_length=1)
-    context_window: int | None = Field(default=None, ge=1)
 
     def to_domain(self) -> AgentSettingsOverride:
         return AgentSettingsOverride(
             api_key=self.api_key.get_secret_value() if self.api_key else None,
             base_url=str(self.base_url) if self.base_url else None,
             model=self.model,
-            context_window=self.context_window,
         )
 
 

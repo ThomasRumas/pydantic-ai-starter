@@ -19,6 +19,10 @@ class ConfigError(DomainError):
     """Configuration file is missing or otherwise unusable."""
 
 
+class InvalidModelSelectionError(DomainError):
+    """A runtime model selection is not available from the orchestrator's provider."""
+
+
 class FileTooLargeError(DomainError):
     """Raised when an uploaded file part exceeds the configured per-file cap."""
 
@@ -27,6 +31,7 @@ __all__ = [
     "ConfigError",
     "DomainError",
     "FileTooLargeError",
+    "InvalidModelSelectionError",
     "ModelCatalogError",
     "UnknownAgentError",
 ]
