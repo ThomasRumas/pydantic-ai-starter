@@ -74,20 +74,34 @@ def test_n_ctx_wins_over_the_ctx_size_flag() -> None:
 @given(n_ctx=st.integers(1, 10_000_000), flag=st.integers(1, 10_000_000))
 def test_meta_n_ctx_always_wins_when_it_is_positive(n_ctx: int, flag: int) -> None:
     models = _models(
-        {"data": [{"id": "agentic", "meta": {"n_ctx": n_ctx}, "status": {"args": ["--ctx-size", str(flag)]}}]}
+        {
+            "data": [
+                {
+                    "id": "agentic",
+                    "meta": {"n_ctx": n_ctx},
+                    "status": {"args": ["--ctx-size", str(flag)]},
+                }
+            ]
+        }
     )
     assert models[0].context_window == n_ctx
 
 
 def test_ctx_size_is_scraped_from_a_token_list() -> None:
     models = _models(
-        {"data": [{"id": "audio", "status": {"args": ["--host", "127.0.0.1", "--ctx-size", "32768"]}}]}
+        {
+            "data": [
+                {"id": "audio", "status": {"args": ["--host", "127.0.0.1", "--ctx-size", "32768"]}}
+            ]
+        }
     )
     assert models[0].context_window == 32768
 
 
 def test_ctx_size_is_scraped_from_a_single_string() -> None:
-    models = _models({"data": [{"id": "audio", "status": {"args": "--host 127.0.0.1 --ctx-size=8192"}}]})
+    models = _models(
+        {"data": [{"id": "audio", "status": {"args": "--host 127.0.0.1 --ctx-size=8192"}}]}
+    )
     assert models[0].context_window == 8192
 
 
@@ -110,7 +124,11 @@ def test_unusable_context_reporting_is_absent(status: object) -> None:
 
 def test_non_positive_n_ctx_falls_through_to_the_flag() -> None:
     models = _models(
-        {"data": [{"id": "audio", "meta": {"n_ctx": 0}, "status": {"args": ["--ctx-size", "8192"]}}]}
+        {
+            "data": [
+                {"id": "audio", "meta": {"n_ctx": 0}, "status": {"args": ["--ctx-size", "8192"]}}
+            ]
+        }
     )
     assert models[0].context_window == 8192
 
@@ -140,7 +158,10 @@ def test_modalities_come_from_the_provider_architecture() -> None:
         {"id": "agentic", "architecture": None},
         {"id": "agentic", "architecture": {}},
         {"id": "agentic", "architecture": {"input_modalities": [], "output_modalities": []}},
-        {"id": "agentic", "architecture": {"input_modalities": [5, None], "output_modalities": [True]}},
+        {
+            "id": "agentic",
+            "architecture": {"input_modalities": [5, None], "output_modalities": [True]},
+        },
     ],
     ids=["absent", "null", "empty-object", "empty-lists", "non-strings"],
 )

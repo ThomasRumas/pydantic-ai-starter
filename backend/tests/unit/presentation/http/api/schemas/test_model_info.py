@@ -51,7 +51,9 @@ def test_from_domain_keeps_provider_order_and_empty_list() -> None:
     )
     assert [entry.id for entry in payload.models] == ["first", "second"]
     assert [entry.context_size for entry in payload.models] == [None, None]
-    assert ModelsInfoResponse.from_domain([], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT).model_dump(mode="json") == {
+    assert ModelsInfoResponse.from_domain([], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT).model_dump(
+        mode="json"
+    ) == {
         "models": [],
         "active_model": ACTIVE_MODEL,
         "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
@@ -59,7 +61,9 @@ def test_from_domain_keeps_provider_order_and_empty_list() -> None:
 
 
 def test_from_domain_names_a_default_the_provider_never_listed() -> None:
-    payload = ModelsInfoResponse.from_domain([ModelMetadata("other")], "configured-default", MAX_UPLOAD_BYTES_DEFAULT)
+    payload = ModelsInfoResponse.from_domain(
+        [ModelMetadata("other")], "configured-default", MAX_UPLOAD_BYTES_DEFAULT
+    )
     assert payload.active_model == "configured-default"
     assert [entry.id for entry in payload.models] == ["other"]
 
@@ -70,7 +74,9 @@ def test_boundary_model_fields_are_the_wire_keys() -> None:
 
 
 def test_absent_context_size_is_serialised_as_null() -> None:
-    payload = ModelsInfoResponse.from_domain([ModelMetadata("agentic")], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT)
+    payload = ModelsInfoResponse.from_domain(
+        [ModelMetadata("agentic")], ACTIVE_MODEL, MAX_UPLOAD_BYTES_DEFAULT
+    )
     assert payload.model_dump(mode="json") == {
         "models": [
             {

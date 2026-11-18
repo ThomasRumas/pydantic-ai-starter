@@ -11,7 +11,9 @@ DETECTED = [ModelMetadata("first", 131072), ModelMetadata("second", None, ("imag
 
 
 class _Catalog:
-    def __init__(self, models: list[ModelMetadata] | None = None, failure: Exception | None = None) -> None:
+    def __init__(
+        self, models: list[ModelMetadata] | None = None, failure: Exception | None = None
+    ) -> None:
         self.models = DETECTED if models is None else models
         self.failure = failure
         self.seen: list[AgentSettings] = []

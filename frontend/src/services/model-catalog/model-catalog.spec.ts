@@ -84,8 +84,14 @@ describe('fetchModelCatalog', () => {
       [['text'], []],
       [[], []],
       [['text', 'audio'], ['audio']],
-      [['image', 'video'], ['image', 'video']],
-      [['text', 'image', 'audio', 'video'], ['image', 'audio', 'video']],
+      [
+        ['image', 'video'],
+        ['image', 'video'],
+      ],
+      [
+        ['text', 'image', 'audio', 'video'],
+        ['image', 'audio', 'video'],
+      ],
       [['IMAGE', 'Audio', '🤷', 'video-only'], []],
     ])('maps %j to %j', (modalities, expected) => {
       expect(uploadableMediaKinds(modalities)).toEqual(expected)

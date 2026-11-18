@@ -18,6 +18,7 @@ import { ScrollArea } from '../ui/scroll-area'
 import { Textarea } from '../ui/textarea'
 import { ArrowUp, Paperclip, Plus, Square, X } from '@lucide/vue'
 import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
+import ToolResult from './ToolResult.vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
 import {
   fetchModelCatalog,
@@ -37,7 +38,7 @@ import {
   parseDelegatedSpecialistEvent,
   parseSessionMetrics,
   shouldStayPinned,
-  toolLabel,
+  textParts,
   type DelegatedSpecialistPanel as DelegatedSpecialistPanelState,
   type ToolPart,
 } from './ChatPanel.utils'
@@ -357,6 +358,26 @@ async function submitMessage() {
   const attachments = [...pendingFiles.value]
   input.value = ''
   clearPendingFiles()
+  await sendPrompt(prompt, attachments)
+}
+
+/** The questions form answers as a normal user message: the chat history stays valid for any model. */
+async function submitAnswers(text: string) {
+  if (!isBusy.value) await sendPrompt(text, [])
+}
+
+/** The user message right after `messageId`, which is what answers a batch of questions. */
+function answerTo(messageId: string): string | undefined {
+  const index = chat.messages.findIndex(({ id }) => id === messageId)
+  const next = index < 0 ? undefined : chat.messages[index + 1]
+  return next?.role === 'user'
+    ? textParts(next)
+        .map((part) => part.text)
+        .join('\n')
+    : undefined
+}
+
+async function sendPrompt(prompt: string, attachments: File[]) {
   closeSpecialistRun()
   pendingExchange = store.activeSessionId ? { sessionId: store.activeSessionId, prompt } : null
   exchangeInFlight = true
@@ -404,33 +425,35 @@ onUnmounted(() => {
                   : 'min-w-0 flex-1'
               "
             >
-              <div class="flex flex-col gap-2 text-sm leading-6">
+              <div class="flex flex-col gap-3 text-sm leading-6">
                 <template
                   v-for="(part, partIndex) in message.parts"
                   :key="`${message.id}-${partIndex}`"
-                  ><p v-if="part.type === 'text' && message.role === 'user'">{{ part.text }}</p>
+                  ><p
+                    v-if="part.type === 'text' && message.role === 'user'"
+                    class="whitespace-pre-line"
+                  >
+                    {{ part.text }}
+                  </p>
                   <div
                     v-else-if="part.type === 'text' && message.role === 'assistant'"
-                    v-html="renderAssistantMarkdown(part.text)"
-                  />
+                    class="markdown"
+                    v-html="renderAssistantMarkdown(part.text)" />
                   <img
                     v-else-if="part.type === 'file' && part.mediaType.startsWith('image/')"
                     :src="part.url"
                     :alt="part.filename || 'Attached image'"
-                    class="max-h-64 max-w-xs rounded-md"
-                  />
+                    class="max-h-64 max-w-xs rounded-md" />
                   <audio
                     v-else-if="part.type === 'file' && part.mediaType.startsWith('audio/')"
                     controls
                     :src="part.url"
-                    class="w-full max-w-xs"
-                  />
+                    class="w-full max-w-xs" />
                   <video
                     v-else-if="part.type === 'file' && part.mediaType.startsWith('video/')"
                     controls
                     :src="part.url"
-                    class="max-h-64 max-w-xs rounded-md"
-                  />
+                    class="max-h-64 max-w-xs rounded-md" />
                   <Badge
                     v-else-if="part.type === 'file'"
                     variant="outline"
@@ -439,14 +462,14 @@ onUnmounted(() => {
                       part.filename || 'Attachment'
                     }}</Badge
                   >
-                  <Badge
+                  <!-- the SDK mutates parts in place: a fresh copy per render makes the result show up as soon as it arrives -->
+                  <ToolResult
                     v-else-if="part.type.startsWith('tool-')"
-                    variant="outline"
-                    class="w-fit font-normal"
-                    :data-state="(part as ToolPart).state"
-                    >{{ toolLabel(part as ToolPart) }}</Badge
-                  ></template
-                >
+                    :part="{ ...(part as ToolPart) }"
+                    :answer="answerTo(message.id)"
+                    :disabled="isBusy"
+                    @submit="submitAnswers"
+                /></template>
               </div>
             </div>
           </article>

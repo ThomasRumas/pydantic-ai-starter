@@ -8,8 +8,9 @@ from enum import StrEnum
 
 class AgentRole(StrEnum):
     ORCHESTRATOR = "orchestrator"
-    WEB_SEARCH = "web_search"
-    CUSTOM_TOOLS = "custom_tools"
+    WEB_RESEARCH = "web_research"
+    SHOPPING = "shopping"
+    TRAVEL = "travel"
 
 
 AGENT_ROLES = tuple(AgentRole)

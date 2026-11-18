@@ -27,7 +27,9 @@ class HttpxModelCatalog:
                 return await self._discover(settings, client)
         return await self._discover(settings, self._client)
 
-    async def _discover(self, settings: AgentSettings, client: httpx.AsyncClient) -> list[ModelMetadata]:
+    async def _discover(
+        self, settings: AgentSettings, client: httpx.AsyncClient
+    ) -> list[ModelMetadata]:
         try:
             response = await client.get(
                 f"{settings.base_url.rstrip('/')}/models",

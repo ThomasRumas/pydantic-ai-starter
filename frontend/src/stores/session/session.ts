@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { isContextToolPart } from '../../services/chat-history/chat-history'
 import { SessionDatabase } from '../../services/session/session.database'
 import type { UIMessage } from 'ai'
 import type { Session } from '../../services/session/session.dto'
@@ -118,7 +119,8 @@ export const useSessionStore = defineStore('sessions', () => {
               (part.type !== 'text' ||
                 !('text' in part) ||
                 typeof part.text !== 'string' ||
-                !part.text.trim()),
+                !part.text.trim()) &&
+              (index !== 1 || !isContextToolPart(part)),
           ),
       )
     )
@@ -128,17 +130,20 @@ export const useSessionStore = defineStore('sessions', () => {
     activeSession.value.messages = completed
   }
 
-  async function deleteSessionById(id: string) {
+  /** Resolves to whether the session is gone from storage too, so callers only announce real deletions. */
+  async function deleteSessionById(id: string): Promise<boolean> {
     const index = sessions.value.findIndex((session) => session.id === id)
-    if (index < 0) return
+    if (index < 0) return false
     sessions.value.splice(index, 1)
     persistedMessages.delete(id)
     if (activeSessionId.value === id)
       activeSessionId.value = sessions.value[index]?.id ?? sessions.value[index - 1]?.id ?? null
     try {
       await database.delete(id)
+      return true
     } catch (error) {
       reportPersistenceError('delete', error)
+      return false
     }
   }
 

@@ -24,9 +24,9 @@ def test_configuration_resolver_applies_partial_override() -> None:
     settings = AgentSettings("key", "https://api.example/v1", "model", 100)
     configuration = AgentConfiguration(
         settings,
-        {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search", context_window=200)},
+        {AgentRole.WEB_RESEARCH: AgentSettingsOverride(model="search", context_window=200)},
     )
-    resolved = ConfigurationResolver(configuration).resolve(AgentRole.WEB_SEARCH)
+    resolved = ConfigurationResolver(configuration).resolve(AgentRole.WEB_RESEARCH)
     assert resolved.api_key == "key"
     assert resolved.base_url == "https://api.example/v1"
     assert resolved.model == "search"

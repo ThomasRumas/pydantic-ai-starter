@@ -46,16 +46,12 @@ describe('fromDTO model passthrough', () => {
     expect(fromDTO({ ...base, model: 'model-a' })?.model).toBe('model-a')
   })
 
-  it.each([
-    [undefined],
-    [''],
-    [42],
-    [null],
-    [{ model: 'nested' }],
-    [['array']],
-  ])('drops the unusable model value %j to undefined', (model) => {
-    expect(fromDTO({ ...base, model })?.model).toBeUndefined()
-  })
+  it.each([[undefined], [''], [42], [null], [{ model: 'nested' }], [['array']]])(
+    'drops the unusable model value %j to undefined',
+    (model) => {
+      expect(fromDTO({ ...base, model })?.model).toBeUndefined()
+    },
+  )
 
   it('loads pre-model records without the key at all', () => {
     const legacy = fromDTO(base)

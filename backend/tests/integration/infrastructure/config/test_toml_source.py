@@ -41,7 +41,7 @@ def test_loads_layered_configuration_and_applies_overrides(tmp_path: Path) -> No
         'api_key = "shared"\n'
         f'base_url = "{VALID_URL}"\n'
         'model = "shared"\n'
-        "[agents.web_search]\n"
+        "[agents.web_research]\n"
         'model = "search"\n',
         encoding="utf-8",
     )
@@ -49,9 +49,9 @@ def test_loads_layered_configuration_and_applies_overrides(tmp_path: Path) -> No
     config = load_configuration(path)
 
     resolver = ConfigurationResolver(config)
-    assert resolver.resolve(AgentRole.WEB_SEARCH).model == "search"
-    assert resolver.resolve(AgentRole.WEB_SEARCH).context_window == 64_000
-    assert resolver.resolve(AgentRole.CUSTOM_TOOLS).model == "shared"
+    assert resolver.resolve(AgentRole.WEB_RESEARCH).model == "search"
+    assert resolver.resolve(AgentRole.WEB_RESEARCH).context_window == 64_000
+    assert resolver.resolve(AgentRole.SHOPPING).model == "shared"
 
 
 def test_rejects_unknown_agent_or_configuration_key() -> None:

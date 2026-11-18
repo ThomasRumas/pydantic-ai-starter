@@ -9,6 +9,7 @@ from pydantic_ai import Agent
 from starlette.responses import Response
 
 from src.application.chat import PrepareChatAgent
+from src.application.log_context import session_id_var
 from src.application.uploads import GuardChatUploads
 from src.presentation.http.dependencies import (
     AgentBuilderDep,
@@ -64,6 +65,7 @@ def create_chat_router() -> APIRouter:
         model_catalog: ModelCatalogDep,
         max_upload_bytes: MaxUploadBytesDep,
     ) -> Response:
+        session_id_var.set(session_id)
         broker = DelegationBroker()
         request.state.delegation_broker = broker
         payload = await _chat_payload(request)

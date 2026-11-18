@@ -14,6 +14,7 @@ from pydantic_ai import Agent
 from src.domain.agents import AgentConfiguration, AgentRole, AgentSettings, AgentSettingsOverride
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
+from src.infrastructure.observability.log_hub import LogHub
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
@@ -43,10 +44,11 @@ def test_chat_dispatches_with_dependency_composition(monkeypatch) -> None:
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content="{}")
 
     assert response.status_code == 200
@@ -71,10 +73,11 @@ def test_chat_metrics_callback_only_with_session_id(monkeypatch, with_session: b
         model_catalog=Catalog(),
         agent_builder=lambda settings, **kwargs: object(),
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     session_id = "019ba8f9-7c1e-4f6a-9d0e-55f9d9b0f4c2"
     headers = {"x-session-id": session_id} if with_session else {}
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content="{}", headers=headers)
 
     assert response.status_code == 200
@@ -83,6 +86,8 @@ def test_chat_metrics_callback_only_with_session_id(monkeypatch, with_session: b
     assert (kwargs["on_complete"] is not None) is with_session
 
 
+# The SDK adapter (pydantic-ai >= 2.70) rejects a chat body that does not declare JSON.
+JSON_HEADERS = {"content-type": "application/json"}
 RUN_INPUT = json.dumps(
     {
         "trigger": "submit-message",
@@ -119,9 +124,10 @@ def test_chat_wire_carries_the_session_metrics_frame(with_session: bool) -> None
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     headers = {"x-session-id": SESSION_ID} if with_session else {}
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=RUN_INPUT, headers=headers)
 
     assert response.status_code == 200
@@ -164,10 +170,11 @@ def test_chat_body_model_override_reaches_the_builder(monkeypatch) -> None:
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post(
             "/api/chat",
             content=json.dumps(
@@ -184,8 +191,8 @@ def test_chat_body_model_override_reaches_the_builder(monkeypatch) -> None:
     call = builder_calls[0]
     assert call["settings"].model == "selected-model"
     assert call["settings"].api_key == "key"  # only the model was replaced
-    assert call["web_search_settings"].model == "model"
-    assert call["custom_tools_settings"].model == "model"
+    assert call["web_research_settings"].model == "model"
+    assert call["shopping_settings"].model == "model"
     assert settings.model == "model"  # the shared startup configuration is never mutated
     dispatch.assert_awaited_once()
 
@@ -222,6 +229,7 @@ def test_chat_falls_back_to_the_configured_model_for_untrusted_model_values(mode
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     body = json.dumps(
         {
@@ -234,7 +242,7 @@ def test_chat_falls_back_to_the_configured_model_for_untrusted_model_values(mode
         }
     )
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=body)
 
     assert response.status_code == 200
@@ -261,6 +269,7 @@ def _override_app(discovered: list[str]) -> tuple[FastAPI, list[dict]]:
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     return app, builder_calls
 
@@ -281,7 +290,7 @@ def _override_body(model: object) -> str:
 def test_chat_rejects_a_model_the_orchestrator_provider_has_not_discovered() -> None:
     app, builder_calls = _override_app(["discovered"])
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=_override_body("not-discovered"))
 
     assert response.status_code == 400
@@ -296,7 +305,7 @@ def test_chat_validates_every_string_model_override_against_the_discovered_model
 ) -> None:
     app, builder_calls = _override_app(["discovered"])
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=_override_body(model))
 
     # empty is not a selection; any other string must have been discovered at startup
@@ -326,7 +335,7 @@ def _layered_app(
     """Layered config app; ``live`` skips the dispatch mock so the SDK adapter really runs."""
     settings = AgentSettings("key", "https://provider.example/v1", "configured")
     configuration = AgentConfiguration(
-        settings, {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search-default")}
+        settings, {AgentRole.WEB_RESEARCH: AgentSettingsOverride(model="search-default")}
     )
     builder_calls: list[dict] = []
 
@@ -350,6 +359,7 @@ def _layered_app(
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
     return app, builder_calls
 
@@ -357,17 +367,19 @@ def _layered_app(
 def test_chat_body_agent_models_apply_to_their_own_agents(monkeypatch) -> None:
     app, builder_calls = _layered_app(monkeypatch, ["configured", "search-default", "alt-search"])
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post(
             "/api/chat",
-            content=_agent_models_body({"orchestrator": "alt-search", "web_search": "alt-search"}),
+            content=_agent_models_body(
+                {"orchestrator": "alt-search", "web_research": "alt-search"}
+            ),
         )
 
     assert response.status_code == 200
     call = builder_calls[0]
     assert call["settings"].model == "alt-search"
-    assert call["web_search_settings"].model == "alt-search"
-    assert call["custom_tools_settings"].model == "configured"
+    assert call["web_research_settings"].model == "alt-search"
+    assert call["shopping_settings"].model == "configured"
 
 
 def test_chat_session_model_beats_the_administration_orchestrator_choice(monkeypatch) -> None:
@@ -375,7 +387,7 @@ def test_chat_session_model_beats_the_administration_orchestrator_choice(monkeyp
         monkeypatch, ["configured", "admin-orchestrator", "session-model"]
     )
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post(
             "/api/chat",
             content=_agent_models_body(
@@ -390,9 +402,9 @@ def test_chat_session_model_beats_the_administration_orchestrator_choice(monkeyp
 def test_chat_rejects_an_agent_model_its_provider_has_not_discovered(monkeypatch) -> None:
     app, builder_calls = _layered_app(monkeypatch, ["configured", "search-default"])
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post(
-            "/api/chat", content=_agent_models_body({"web_search": "not-discovered"})
+            "/api/chat", content=_agent_models_body({"web_research": "not-discovered"})
         )
 
     assert response.status_code == 400
@@ -412,13 +424,13 @@ def test_chat_rejects_an_agent_model_its_provider_has_not_discovered(monkeypatch
 def test_chat_ignores_untrusted_agent_model_values(agent_models: dict) -> None:
     app, builder_calls = _layered_app(None, ["configured", "search-default"], live=True)
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=_agent_models_body(agent_models))
 
     assert response.status_code == 200
     call = builder_calls[0]
     assert call["settings"].model == "configured"
-    assert call["web_search_settings"].model == "search-default"
+    assert call["web_research_settings"].model == "search-default"
 
 
 def _adapter_app(max_upload_bytes: int = 5 * 1024 * 1024) -> FastAPI:
@@ -437,12 +449,13 @@ def _adapter_app(max_upload_bytes: int = 5 * 1024 * 1024) -> FastAPI:
             "test", name="orchestrator_agent", instructions="hi"
         ),
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
         max_upload_bytes=max_upload_bytes,
     )
 
 
 def test_chat_still_defers_body_validation_to_the_adapter_with_a_model_key() -> None:
-    with TestClient(_adapter_app()) as client:
+    with TestClient(_adapter_app(), headers=JSON_HEADERS) as client:
         invalid_shape = client.post(
             "/api/chat",
             content=json.dumps({"trigger": "submit-message", "id": "c", "model": "other"}),
@@ -471,7 +484,7 @@ def test_chat_stream_completes_with_extra_model_key() -> None:
         }
     )
 
-    with TestClient(_adapter_app()) as client:
+    with TestClient(_adapter_app(), headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=body)
 
     assert response.status_code == 200
@@ -511,7 +524,7 @@ def test_generated_file_parts_are_rejected_exactly_when_over_the_cap(
     max_bytes = max(len(file_bytes) + cap_slack, 1)
     body = _file_run(file_bytes)
 
-    with TestClient(_adapter_app(max_upload_bytes=max_bytes)) as client:
+    with TestClient(_adapter_app(max_upload_bytes=max_bytes), headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=body)
 
     if len(file_bytes) <= max_bytes:
@@ -533,7 +546,7 @@ def test_chat_rejects_a_file_part_the_client_claimed_was_small_enough(monkeypatc
     monkeypatch.setattr(DelegationVercelAIAdapter, "dispatch_request", dispatch)
     body = _file_run(b"x" * 64)
 
-    with TestClient(_adapter_app(max_upload_bytes=63)) as client:
+    with TestClient(_adapter_app(max_upload_bytes=63), headers=JSON_HEADERS) as client:
         response = client.post("/api/chat", content=body)
 
     assert (
@@ -543,7 +556,7 @@ def test_chat_rejects_a_file_part_the_client_claimed_was_small_enough(monkeypatc
 
 
 def test_chat_size_guard_leaves_the_adapters_body_validation_contract_intact() -> None:
-    with TestClient(_adapter_app(max_upload_bytes=4)) as client:
+    with TestClient(_adapter_app(max_upload_bytes=4), headers=JSON_HEADERS) as client:
         remote_url_part = client.post(
             "/api/chat",
             content=json.dumps(

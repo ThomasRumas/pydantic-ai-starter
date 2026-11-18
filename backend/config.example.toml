@@ -13,15 +13,20 @@ base_url = "https://api.openai.com/v1"
 # reported by the provider's /models endpoint at startup is used.
 # model = "gpt-4o-mini"
 
-# Optional per-agent overrides. Supported names: orchestrator, web_search,
-# custom_tools. Omit any field to inherit it from [defaults].
+# Optional per-agent overrides. Supported names: orchestrator, web_research,
+# shopping, travel. Omit any field to inherit it from [defaults].
 [agents.orchestrator]
 # api_key = "sk-orchestrator-key"
 # base_url = "https://custom-provider.example.com/v1"
 # model = "custom-model"
 
-[agents.web_search]
-# Inherits provider settings from defaults.
+[agents.web_research]
+# Inherits provider settings from defaults. Also used by its helper agent (answer synthesis).
 
-[agents.custom_tools]
-# Inherits provider settings from defaults.
+[agents.shopping]
+# Inherits provider settings from defaults. Also used by its helper agents (planner, ranker,
+# offer extractor).
+
+[agents.travel]
+# Inherits provider settings from defaults. Reads live travel data from the trvl MCP server
+# (docker compose up -d trvl).

@@ -28,5 +28,28 @@ services:
     environment:
       - HF_HOME=/root/.cache/huggingface
 
+  searxng:
+    image: searxng/searxng:latest
+    container_name: pydantic-ai-searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:10000:8080"
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+
+  trvl:
+    # Travel MCP server (flights, hotels...). The container has no browser: sources that rely on
+    # browser cookies answer with a typed status instead of results.
+    image: ghcr.io/mikkoparkkola/trvl:1.28.3
+    container_name: pydantic-ai-trvl
+    restart: unless-stopped
+    command: ["mcp", "--http", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "127.0.0.1:10001:8080"
+    environment:
+      - TRVL_MCP_TOKEN=${TRVL_TOKEN:-local-dev-token}
+      - TRVL_MCP_TOOL_MODE=full
+      - TRVL_NO_TELEMETRY=1
+
 volumes:
   llama-cache:

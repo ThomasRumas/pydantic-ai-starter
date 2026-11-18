@@ -9,6 +9,7 @@ import {
   parseDelegatedSpecialistEvent,
   parseSessionMetrics,
   shouldStayPinned,
+  specialistLabel,
   textParts,
   toolLabel,
 } from './ChatPanel.utils'
@@ -20,17 +21,32 @@ const message = (id: string, role: UIMessage['role'], parts: UIMessage['parts'])
 })
 
 describe('ChatPanel utilities', () => {
+  it('knows the travel specialist and labels every specialist', () => {
+    expect(
+      parseDelegatedSpecialistEvent({
+        specialist: 'travel',
+        invocation_id: 'one',
+        event: 'start',
+        model: 'trip-model',
+        context_size: 8192,
+      })?.specialist,
+    ).toBe('travel')
+    expect(
+      (['web_research', 'shopping', 'travel'] as const).map((name) => specialistLabel(name)),
+    ).toEqual(['Web research', 'Shopping', 'Travel'])
+  })
+
   it('validates delegated specialist data and ignores malformed payloads', () => {
     expect(
       parseDelegatedSpecialistEvent({
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'one',
         event: 'start',
         model: 'web-model',
         context_size: 8192,
       }),
     ).toEqual({
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'one',
       event: 'start',
       model: 'web-model',
@@ -47,7 +63,7 @@ describe('ChatPanel utilities', () => {
     ).toBeNull()
     expect(
       parseDelegatedSpecialistEvent({
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'one',
         event: 'start',
         model: 'model',
@@ -61,7 +77,7 @@ describe('ChatPanel utilities', () => {
     let panels = applyDelegatedSpecialistEvent(
       {},
       {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'first',
         event: 'start',
         model: 'web-model',
@@ -69,20 +85,20 @@ describe('ChatPanel utilities', () => {
       },
     )
     panels = applyDelegatedSpecialistEvent(panels, {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'first',
       event: 'text',
       text: 'first ',
     })
     panels = applyDelegatedSpecialistEvent(panels, {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'second',
       event: 'start',
       model: 'web-model',
       context_size: 8192,
     })
     panels = applyDelegatedSpecialistEvent(panels, {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'first',
       event: 'tool',
       tool_name: 'search',
@@ -90,7 +106,7 @@ describe('ChatPanel utilities', () => {
       tool_state: 'output-available',
     })
     panels = applyDelegatedSpecialistEvent(panels, {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'first',
       event: 'complete',
       input_tokens: 4,
@@ -123,17 +139,17 @@ describe('ChatPanel utilities', () => {
   })
 
   it.each([
-    { specialist: 'web_search', invocation_id: '', event: 'text', text: 'x' },
-    { specialist: 'web_search', invocation_id: 'one', event: 'text' },
+    { specialist: 'web_research', invocation_id: '', event: 'text', text: 'x' },
+    { specialist: 'web_research', invocation_id: 'one', event: 'text' },
     {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'one',
       event: 'start',
       model: 'model',
       context_size: 0,
     },
     {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'one',
       event: 'complete',
       input_tokens: -1,
@@ -142,7 +158,7 @@ describe('ChatPanel utilities', () => {
       total_tokens: 1,
     },
     {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'one',
       event: 'complete',
       input_tokens: 1,
@@ -151,7 +167,7 @@ describe('ChatPanel utilities', () => {
       total_tokens: 4,
     },
     {
-      specialist: 'web_search',
+      specialist: 'web_research',
       invocation_id: 'one',
       event: 'complete',
       input_tokens: Number.NaN,
@@ -234,6 +250,31 @@ describe('ChatPanel utilities', () => {
     expect(completedExchange(messages, 'prompt')?.map(({ id }) => id)).toEqual(['new', 'new-a'])
   })
 
+  it('keeps the finished results of the orchestrator tools with the answer', () => {
+    const shopping = {
+      type: 'tool-shopping' as const,
+      toolCallId: 'c1',
+      state: 'output-available' as const,
+      input: { product: 'mouse' },
+      output: { kind: 'shopping' },
+    }
+    const pending = { ...shopping, toolCallId: 'c2', state: 'input-available' as const }
+    const messages = [
+      message('u', 'user', [{ type: 'text', text: 'prompt' }]),
+      message('a', 'assistant', [
+        pending as never,
+        shopping as never,
+        { type: 'text', text: 'answer' },
+      ]),
+    ]
+    expect(completedExchange(messages, 'prompt')?.[1]?.parts).toEqual([
+      shopping,
+      { type: 'text', text: 'answer' },
+    ])
+    const toolOnly = [messages[0]!, message('a', 'assistant', [shopping as never])]
+    expect(completedExchange(toolOnly, 'prompt')?.[1]?.parts).toEqual([shopping])
+  })
+
   it('returns a text-only completed exchange and rejects incomplete exchanges', () => {
     const messages = [
       message('u', 'user', [
@@ -304,9 +345,9 @@ describe('ChatPanel utilities', () => {
             distance <= threshold,
           )
           // being at the bottom is always pinned
-          expect(shouldStayPinned({ scrollTop: maxScroll, scrollHeight, clientHeight }, threshold)).toBe(
-            true,
-          )
+          expect(
+            shouldStayPinned({ scrollTop: maxScroll, scrollHeight, clientHeight }, threshold),
+          ).toBe(true)
         },
       ),
     )
@@ -314,7 +355,9 @@ describe('ChatPanel utilities', () => {
 
   it('pins exactly at the threshold boundary and releases one pixel past it', () => {
     expect(shouldStayPinned({ scrollTop: 920, scrollHeight: 1000, clientHeight: 0 }, 80)).toBe(true)
-    expect(shouldStayPinned({ scrollTop: 919, scrollHeight: 1000, clientHeight: 0 }, 80)).toBe(false)
+    expect(shouldStayPinned({ scrollTop: 919, scrollHeight: 1000, clientHeight: 0 }, 80)).toBe(
+      false,
+    )
   })
 
   it('formats tool labels for known, unknown, and failed states', () => {

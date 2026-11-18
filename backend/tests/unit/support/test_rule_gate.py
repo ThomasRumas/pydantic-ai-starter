@@ -31,7 +31,9 @@ def test_rule_runner_passes_on_the_installed_tree() -> None:
 
 def test_rule_runner_fails_on_a_violating_scratch_tree(tmp_path: Path) -> None:
     root = _repo_root()
-    shutil.copytree(root / ".opencode/rules/fastapi/checks", tmp_path / ".opencode/rules/fastapi/checks")
+    shutil.copytree(
+        root / ".opencode/rules/fastapi/checks", tmp_path / ".opencode/rules/fastapi/checks"
+    )
     (tmp_path / "backend/src/scaffolding").mkdir(parents=True)
     (tmp_path / "backend/src/probe.py").write_text(
         "import os\n\nprint(os.getenv('X'))\n\nfrom fastapi import FastAPI\n\n"

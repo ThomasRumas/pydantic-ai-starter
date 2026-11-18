@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 from src.domain.agents import AgentRole
 from src.domain.delegation import DelegationEvent, DelegationEventKind, ToolState
 
-SPECIALIST_ROLES = (AgentRole.WEB_SEARCH, AgentRole.CUSTOM_TOOLS)
+SPECIALIST_ROLES = (AgentRole.WEB_RESEARCH, AgentRole.SHOPPING)
 TOOL_STATES = tuple(ToolState)
 UNTRUSTED_NAME = st.text(min_size=1, max_size=8)
 
@@ -70,8 +70,10 @@ def provider_json(max_leaves: int = 10) -> st.SearchStrategy[object]:
     leaves = st.none() | st.booleans() | st.integers() | st.text(max_size=8)
     return st.recursive(
         leaves,
-        lambda children: st.lists(children, max_size=4)
-        | st.dictionaries(st.text(max_size=8), children, max_size=4),
+        lambda children: (
+            st.lists(children, max_size=4)
+            | st.dictionaries(st.text(max_size=8), children, max_size=4)
+        ),
         max_leaves=max_leaves,
     )
 
@@ -90,7 +92,7 @@ def untrusted_event_kwargs():
         ),
         st.just(
             {
-                "specialist": AgentRole.WEB_SEARCH,
+                "specialist": AgentRole.WEB_RESEARCH,
                 "invocation_id": "",
                 "kind": DelegationEventKind.TEXT,
                 "text": "answer",
@@ -98,7 +100,7 @@ def untrusted_event_kwargs():
         ),
         st.integers(0, 9).map(
             lambda n: {
-                "specialist": AgentRole.WEB_SEARCH,
+                "specialist": AgentRole.WEB_RESEARCH,
                 "invocation_id": "invocation",
                 "kind": DelegationEventKind.COMPLETE,
                 "input_tokens": n,
@@ -109,21 +111,21 @@ def untrusted_event_kwargs():
         ),
         st.just(
             {
-                "specialist": AgentRole.WEB_SEARCH,
+                "specialist": AgentRole.WEB_RESEARCH,
                 "invocation_id": "invocation",
                 "kind": DelegationEventKind.TEXT,
             }
         ),
         st.just(
             {
-                "specialist": AgentRole.WEB_SEARCH,
+                "specialist": AgentRole.WEB_RESEARCH,
                 "invocation_id": "invocation",
                 "kind": DelegationEventKind.TOOL,
             }
         ),
         st.just(
             {
-                "specialist": AgentRole.WEB_SEARCH,
+                "specialist": AgentRole.WEB_RESEARCH,
                 "invocation_id": "invocation",
                 "kind": DelegationEventKind.START,
                 "model": "model",

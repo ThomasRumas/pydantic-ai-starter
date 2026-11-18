@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai'
+import { isContextToolPart } from '../../services/chat-history/chat-history'
 import type { SessionMetrics } from './dto/chat.dto'
 
 export type TextPart = Extract<UIMessage['parts'][number], { type: 'text' }>
@@ -10,7 +11,7 @@ export type ToolPart = {
 }
 
 export type DelegatedSpecialistEvent = {
-  specialist: 'web_search' | 'custom_tools'
+  specialist: 'web_research' | 'shopping' | 'travel'
   invocation_id: string
   event: 'start' | 'text' | 'tool' | 'complete' | 'failed' | 'cancelled'
   text?: string
@@ -48,8 +49,9 @@ export type DelegatedSpecialistPanel = {
 }
 
 const specialistNames = new Set<DelegatedSpecialistEvent['specialist']>([
-  'web_search',
-  'custom_tools',
+  'web_research',
+  'shopping',
+  'travel',
 ])
 const specialistEvents = new Set<DelegatedSpecialistEvent['event']>([
   'start',
@@ -315,6 +317,15 @@ function findAssistant(messages: UIMessage[], userIndex: number): UIMessage | un
     )
 }
 
+/** Answer text plus the finished tool results that carry context; reasoning and progress stay out. */
+export function persistableAssistantParts(message: UIMessage): UIMessage['parts'] {
+  return message.parts.filter(
+    (part) =>
+      isContextToolPart(part) ||
+      (part.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0),
+  )
+}
+
 export function completedExchange(
   messages: UIMessage[],
   prompt: string,
@@ -326,7 +337,7 @@ export function completedExchange(
   const assistant = findAssistant(messages, userIndex)
   if (!assistant || assistant.role !== 'assistant') return null
   const userParts = persistableUserParts(user)
-  const assistantParts = textParts(assistant)
+  const assistantParts = persistableAssistantParts(assistant)
   if (!userParts.length || !assistantParts.length) return null
   return [
     { ...user, id: user.id, role: 'user', parts: userParts },
@@ -348,8 +359,14 @@ export function toolLabel(part: ToolPart): string {
   return `${name}: ${toolStateLabels[part.state ?? ''] ?? 'tool activity'}`
 }
 
+const specialistLabels = {
+  web_research: 'Web research',
+  shopping: 'Shopping',
+  travel: 'Travel',
+} as const
+
 export function specialistLabel(name: DelegatedSpecialistPanel['specialist']): string {
-  return name === 'web_search' ? 'Web search' : 'Custom tools'
+  return specialistLabels[name]
 }
 
 export type ScrollViewport = {

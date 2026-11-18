@@ -12,6 +12,7 @@ from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
 from src.infrastructure.model_catalog.httpx_catalog import HttpxModelCatalog
+from src.infrastructure.observability.log_hub import LogHub
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
@@ -60,7 +61,7 @@ def _agents_body(model_id: str, context_size: int) -> dict[str, object]:
                 "default_model": model_id,
                 "models": [entry],
             }
-            for name in ("orchestrator", "web_search", "custom_tools")
+            for name in ("orchestrator", "web_research", "shopping", "travel")
         ]
     }
 
@@ -147,7 +148,7 @@ def test_provider_is_discovered_once_per_effective_configuration(
     toml = (
         "[defaults]\n"
         f'api_key = "sk-default"\nbase_url = "{BASE_URL}"\n'
-        f'[agents.web_search]\napi_key = "sk-search"\nbase_url = "{ALT_BASE_URL}"\n'
+        f'[agents.web_research]\napi_key = "sk-search"\nbase_url = "{ALT_BASE_URL}"\n'
     )
     _app_at_startup(tmp_path, monkeypatch, toml)
 
@@ -304,6 +305,7 @@ def test_client_survives_requests_without_its_own_lifespan(monkeypatch) -> None:
         model_catalog=HttpxModelCatalog(client_injected),
         agent_builder=lambda settings, **kwargs: object(),
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
 
     with TestClient(app) as client:
@@ -316,4 +318,4 @@ def test_client_survives_requests_without_its_own_lifespan(monkeypatch) -> None:
     assert agents.json() == _agents_body("flat-model", 8192)
     # EC-5: with no lifecycle owner, the injected client stays open across requests, and an
     # uncached catalog re-queries the provider for every request that needs models.
-    assert events == [f"request {MODEL_URL}"] * 5
+    assert events == [f"request {MODEL_URL}"] * 6  # two models-info + one per agent

@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import DelegatedSpecialistPanel from './DelegatedSpecialistPanel.vue'
 
 const panel = {
-  specialist: 'web_search' as const,
+  specialist: 'web_research' as const,
   invocation_id: 'invocation-1',
   status: 'active' as const,
   text: 'Research is streaming.',
@@ -36,7 +36,7 @@ describe('DelegatedSpecialistPanel', () => {
     const wrapper = mount(DelegatedSpecialistPanel, { props: { panel } })
 
     expect(wrapper.get('details').attributes('open')).toBeDefined()
-    expect(wrapper.text()).toContain('Web search')
+    expect(wrapper.text()).toContain('Web research')
     expect(wrapper.text()).toContain('Research is streaming.')
     expect(wrapper.text()).toContain('search: result available')
     expect(wrapper.get('[aria-label="Specialist metadata"]').text()).toContain('Input: 12')

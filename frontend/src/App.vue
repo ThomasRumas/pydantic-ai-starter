@@ -1,10 +1,23 @@
 <script setup lang="ts">
-import { Settings, Sparkles, Trash2 } from '@lucide/vue'
+import { ScrollText, Settings, Sparkles, Trash2 } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
+import { toast } from 'vue-sonner'
 import AdministrationView from './components/administration/AdministrationView.vue'
 import ChatHeader from './components/chat/ChatHeader.vue'
 import ChatPanel from './components/chat/ChatPanel.vue'
+import LogsView from './components/logs/LogsView.vue'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './components/ui/alert-dialog'
+import { Toaster } from './components/ui/sonner'
 import { Card } from './components/ui/card'
 import { Separator } from './components/ui/separator'
 import {
@@ -36,7 +49,12 @@ if (!store.activeSession)
 const { sessions, activeSession, activeSessionId } = storeToRefs(store)
 // The store keeps creation order; the sidebar shows the most recent session first.
 const recentSessions = computed(() => [...sessions.value].reverse())
-const view = ref<'chat' | 'administration'>('chat')
+const view = ref<'chat' | 'administration' | 'logs'>('chat')
+const viewTitles = {
+  chat: 'Signal console',
+  administration: 'Agent administration',
+  logs: 'Backend logs',
+} as const
 const sessionNavigationLocked = ref(false)
 function setChatBusy(value: boolean) {
   sessionNavigationLocked.value = value
@@ -53,8 +71,23 @@ function selectSession(id: string) {
     store.selectSession(id)
   }
 }
-function deleteSession(id: string) {
-  if (!sessionNavigationLocked.value) void store.deleteSession(id)
+// The sidebar only asks: the session is deleted once the user confirms in the dialog.
+const pendingDeletion = ref<{ id: string; title: string } | null>(null)
+const confirmingDeletion = ref(false)
+function requestDeletion(id: string) {
+  const session = sessions.value.find((candidate) => candidate.id === id)
+  if (session && !sessionNavigationLocked.value) {
+    pendingDeletion.value = { id: session.id, title: session.title }
+    confirmingDeletion.value = true
+  }
+}
+async function confirmDeletion() {
+  // The dialog closes itself on action: the target outlives it, so the click can still read it.
+  const target = pendingDeletion.value
+  if (!target) return
+  if (await store.deleteSession(target.id))
+    toast.success('Session deleted', { description: target.title })
+  else toast.error('The session could not be deleted from this browser')
 }
 </script>
 <template>
@@ -99,6 +132,15 @@ function deleteSession(id: string) {
                   ><Settings /><span>Administration</span></SidebarMenuButton
                 >
               </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  :is-active="view === 'logs'"
+                  aria-label="Open backend logs"
+                  tooltip="Logs"
+                  @click="view = 'logs'"
+                  ><ScrollText /><span>Logs</span></SidebarMenuButton
+                >
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -118,7 +160,7 @@ function deleteSession(id: string) {
                   :aria-label="`Delete ${session.title}`"
                   :title="`Delete ${session.title}`"
                   :disabled="sessionNavigationLocked"
-                  @click.stop="deleteSession(session.id)"
+                  @click.stop="requestDeletion(session.id)"
                 >
                   <Trash2 />
                 </SidebarMenuAction>
@@ -133,12 +175,13 @@ function deleteSession(id: string) {
         <SidebarTrigger aria-label="Toggle agent sidebar" />
         <Separator orientation="vertical" class="mr-1 h-5" /><span
           class="text-sm font-medium text-muted-foreground"
-          >{{ view === 'chat' ? 'Signal console' : 'Agent administration' }}</span
+          >{{ viewTitles[view] }}</span
         >
       </header>
       <main class="flex min-h-0 flex-1 px-4 py-6 text-foreground sm:px-6 lg:py-10">
+        <!-- Kept mounted (hidden) in the other views: a running answer must survive a look at the logs. -->
         <Card
-          v-if="view === 'chat'"
+          v-show="view === 'chat'"
           class="mx-auto flex h-[calc(100vh-8rem)] w-full min-w-0 flex-col overflow-hidden shadow-[var(--shadow-material)]"
           aria-label="AI chat console"
           data-layout-region="chat"
@@ -150,10 +193,40 @@ function deleteSession(id: string) {
           />
           <ChatPanel @busy="setChatBusy" />
         </Card>
-        <div v-else class="mx-auto h-[calc(100vh-8rem)] w-full min-w-0 overflow-y-auto">
+        <div
+          v-if="view === 'logs'"
+          class="mx-auto h-[calc(100vh-8rem)] w-full min-w-0"
+          data-layout-region="logs"
+        >
+          <LogsView />
+        </div>
+        <div
+          v-else-if="view === 'administration'"
+          class="mx-auto h-[calc(100vh-8rem)] w-full min-w-0 overflow-y-auto"
+        >
           <AdministrationView />
         </div>
       </main>
     </SidebarInset>
+    <AlertDialog v-model:open="confirmingDeletion">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete this session?</AlertDialogTitle>
+          <AlertDialogDescription>
+            "{{ pendingDeletion?.title }}" and its messages will be removed from this browser. This
+            cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            class="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+            @click="confirmDeletion"
+            >Delete</AlertDialogAction
+          >
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <Toaster position="top-right" theme="dark" rich-colors />
   </SidebarProvider>
 </template>

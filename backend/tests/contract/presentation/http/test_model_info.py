@@ -94,7 +94,10 @@ def test_unreported_modalities_default_to_text_and_reported_ones_pass_through() 
         {
             "data": [
                 {"id": "plain"},
-                {"id": "unknown", "architecture": {"input_modalities": ["brand-new"], "output_modalities": [7]}},
+                {
+                    "id": "unknown",
+                    "architecture": {"input_modalities": ["brand-new"], "output_modalities": [7]},
+                },
             ]
         }
     )
@@ -129,7 +132,11 @@ def test_empty_or_unusable_provider_payload_is_an_empty_model_list() -> None:
         status, body = _get(payload)
         assert (status, body) == (
             200,
-            {"models": [], "active_model": "configured-model", "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT},
+            {
+                "models": [],
+                "active_model": "configured-model",
+                "max_upload_bytes": MAX_UPLOAD_BYTES_DEFAULT,
+            },
         )
 
 

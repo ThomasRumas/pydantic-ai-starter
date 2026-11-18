@@ -18,6 +18,7 @@ from src.domain.errors import (
 )
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
+from src.infrastructure.observability.log_hub import LogHub
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
@@ -62,6 +63,7 @@ def _app(
         model_catalog=Catalog(),
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
 
 

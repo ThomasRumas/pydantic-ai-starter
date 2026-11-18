@@ -27,11 +27,21 @@ class FileTooLargeError(DomainError):
     """Raised when an uploaded file part exceeds the configured per-file cap."""
 
 
+class WebSearchUnavailableError(DomainError):
+    """The web search engine is unreachable or answers with an error."""
+
+
+class InvalidQuestionnaireError(DomainError):
+    """A batch of questions for the user breaks the allowed bounds."""
+
+
 __all__ = [
     "ConfigError",
     "DomainError",
     "FileTooLargeError",
     "InvalidModelSelectionError",
+    "InvalidQuestionnaireError",
     "ModelCatalogError",
     "UnknownAgentError",
+    "WebSearchUnavailableError",
 ]

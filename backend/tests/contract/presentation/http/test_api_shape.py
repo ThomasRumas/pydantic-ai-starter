@@ -74,8 +74,6 @@ def test_no_leftover_routes_package_or_stale_imports() -> None:
     assert not any(stale_package.rglob("*.py"))
     src_root = _http_dir().parents[1]
     offenders = [
-        path
-        for path in src_root.rglob("*.py")
-        if "presentation.http.routes" in path.read_text()
+        path for path in src_root.rglob("*.py") if "presentation.http.routes" in path.read_text()
     ]
     assert offenders == []

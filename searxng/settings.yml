@@ -1,0 +1,22 @@
+use_default_settings:
+  engines:
+    # Few reliable general engines: faster, fewer CAPTCHA/ban failures than the full default list.
+    keep_only:
+      - duckduckgo
+      - wikipedia
+      - github
+      - stackoverflow
+server:
+  secret_key: "local-dev-only-change-me"
+  limiter: false
+  image_proxy: false
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - json
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
+  pool_connections: 20

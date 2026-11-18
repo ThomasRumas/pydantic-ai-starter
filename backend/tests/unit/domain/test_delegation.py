@@ -5,7 +5,7 @@ from src.domain.delegation import DelegationEvent, DelegationEventKind, ToolStat
 
 def test_text_event_has_text_only() -> None:
     event = DelegationEvent(
-        AgentRole.WEB_SEARCH, "invocation", DelegationEventKind.TEXT, text="answer"
+        AgentRole.WEB_RESEARCH, "invocation", DelegationEventKind.TEXT, text="answer"
     )
     assert event.text == "answer"
 
@@ -13,7 +13,7 @@ def test_text_event_has_text_only() -> None:
 def test_terminal_event_requires_consistent_usage() -> None:
     with pytest.raises(ValueError):
         DelegationEvent(
-            AgentRole.WEB_SEARCH,
+            AgentRole.WEB_RESEARCH,
             "invocation",
             DelegationEventKind.COMPLETE,
             input_tokens=1,
@@ -25,9 +25,9 @@ def test_terminal_event_requires_consistent_usage() -> None:
 
 def test_tool_event_requires_tool_fields() -> None:
     with pytest.raises(ValueError):
-        DelegationEvent(AgentRole.WEB_SEARCH, "invocation", DelegationEventKind.TOOL)
+        DelegationEvent(AgentRole.WEB_RESEARCH, "invocation", DelegationEventKind.TOOL)
     event = DelegationEvent(
-        AgentRole.WEB_SEARCH,
+        AgentRole.WEB_RESEARCH,
         "invocation",
         DelegationEventKind.TOOL,
         tool_name="search",

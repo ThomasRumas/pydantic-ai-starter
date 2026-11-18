@@ -9,12 +9,13 @@ from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
 from src.infrastructure.model_catalog.httpx_catalog import HttpxModelCatalog
+from src.infrastructure.observability.log_hub import LogHub
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
 
 BASE_URL = "https://provider.example/v1"
-AGENT_NAMES = ("orchestrator", "web_search", "custom_tools")
+AGENT_NAMES = ("orchestrator", "web_research", "shopping", "travel")
 DETECTED_MODEL = ModelMetadata("detected-model", 131072)
 
 
@@ -72,5 +73,6 @@ def build_test_app(model_catalog: ModelCatalog, model: str = "configured-model")
         session_store=InMemorySessionMetricsStore(),
         model_catalog=model_catalog,
         agent_builder=lambda settings, **kwargs: object(),
+        log_stream=LogHub(),
         tracker_factory=lambda session: RunTracker(session=session),
     )

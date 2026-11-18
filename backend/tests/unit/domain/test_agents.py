@@ -14,6 +14,6 @@ def test_agent_settings_repr_does_not_include_secret() -> None:
 def test_agent_configuration_resolves_override_or_defaults() -> None:
     defaults = AgentSettings("key", "https://api.example/v1", "default")
     override = AgentSettingsOverride(model="special")
-    configuration = AgentConfiguration(defaults, {AgentRole.WEB_SEARCH: override})
-    assert configuration.overrides[AgentRole.WEB_SEARCH] == override
+    configuration = AgentConfiguration(defaults, {AgentRole.WEB_RESEARCH: override})
+    assert configuration.overrides[AgentRole.WEB_RESEARCH] == override
     assert configuration.defaults == defaults

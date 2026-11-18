@@ -25,8 +25,6 @@ def create_model_info_router() -> APIRouter:
             resolve_settings=ConfigurationResolver(configuration).resolve,
             catalog=catalog,
         ).execute()
-        return ModelsInfoResponse.from_domain(
-            result.models, result.active_model, max_upload_bytes
-        )
+        return ModelsInfoResponse.from_domain(result.models, result.active_model, max_upload_bytes)
 
     return router

@@ -31,11 +31,11 @@ class Catalog:
 def test_prepare_chat_resolves_all_agent_roles() -> None:
     defaults = AgentSettings("key", "https://api.example/v1", "default")
     search = AgentSettingsOverride(model="search")
-    plan = PrepareChat(AgentConfiguration(defaults, {AgentRole.WEB_SEARCH: search})).execute()
+    plan = PrepareChat(AgentConfiguration(defaults, {AgentRole.WEB_RESEARCH: search})).execute()
     assert plan.orchestrator == defaults
-    assert plan.web_search.model == "search"
-    assert plan.web_search.api_key == defaults.api_key
-    assert plan.custom_tools == defaults
+    assert plan.web_research.model == "search"
+    assert plan.web_research.api_key == defaults.api_key
+    assert plan.shopping == defaults
 
 
 def _prepare_agent(
@@ -95,7 +95,7 @@ def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(
 ) -> None:
     defaults = AgentSettings("key", "https://api.example/v1", "default", 64_000)
     configuration = AgentConfiguration(
-        defaults, {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="search")}
+        defaults, {AgentRole.WEB_RESEARCH: AgentSettingsOverride(model="search")}
     )
     calls: list[dict] = []
 
@@ -122,8 +122,8 @@ def test_prepare_chat_agent_applies_model_override_to_the_orchestrator_only(
 
     assert calls[0]["settings"].model == "selected-model"
     assert calls[0]["settings"].api_key == "key"  # only the model was replaced
-    assert calls[0]["web_search_settings"].model == "search"
-    assert calls[0]["custom_tools_settings"].model == "default"
+    assert calls[0]["web_research_settings"].model == "search"
+    assert calls[0]["shopping_settings"].model == "default"
     if with_session:
         assert calls[0]["context_window"] == 64_000
     assert defaults.model == "default"  # the shared configuration object is never mutated
@@ -236,7 +236,7 @@ def _run_agent_models(
 def _layered_configuration() -> AgentConfiguration:
     return AgentConfiguration(
         AgentSettings("key", "https://api.example/v1", "default"),
-        {AgentRole.WEB_SEARCH: AgentSettingsOverride(base_url="https://alt.example/v1")},
+        {AgentRole.WEB_RESEARCH: AgentSettingsOverride(base_url="https://alt.example/v1")},
     )
 
 
@@ -253,11 +253,11 @@ def test_prepare_chat_agent_applies_agent_models_independently_per_agent() -> No
     calls = _run_agent_models(
         _layered_configuration(),
         _two_provider_catalog(),
-        agent_models={"orchestrator": "admin-orchestrator", "web_search": "search-model"},
+        agent_models={"orchestrator": "admin-orchestrator", "web_research": "search-model"},
     )
     assert calls[0]["settings"].model == "admin-orchestrator"
-    assert calls[0]["web_search_settings"].model == "search-model"
-    assert calls[0]["custom_tools_settings"].model == "default"
+    assert calls[0]["web_research_settings"].model == "search-model"
+    assert calls[0]["shopping_settings"].model == "default"
 
 
 def test_prepare_chat_agent_session_model_beats_the_agent_models_orchestrator_choice() -> None:
@@ -280,7 +280,7 @@ def test_prepare_chat_agent_rejects_an_agent_model_absent_from_its_provider() ->
     async def sink(_event) -> None:
         return None
 
-    with pytest.raises(InvalidModelSelectionError, match="web_search"):
+    with pytest.raises(InvalidModelSelectionError, match="web_research"):
         asyncio.run(
             PrepareChatAgent(
                 _layered_configuration(),
@@ -291,7 +291,7 @@ def test_prepare_chat_agent_rejects_an_agent_model_absent_from_its_provider() ->
             ).execute(
                 None,
                 specialist_event_sink=sink,
-                agent_models={"web_search": "not-discovered"},
+                agent_models={"web_research": "not-discovered"},
             )
         )
 

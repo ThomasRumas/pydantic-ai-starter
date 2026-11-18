@@ -128,7 +128,7 @@ describe('ChatPanel', () => {
             json: async () => ({
               agents: [
                 {
-                  name: 'web_search',
+                  name: 'web_research',
                   provider: 'https://api.example/v1',
                   default_model: 'model-a',
                   models: [{ id: 'model-a' }, { id: 'model-b' }],
@@ -143,7 +143,7 @@ describe('ChatPanel', () => {
     )
     const preferences = useAgentPreferencesStore()
     await preferences.load()
-    preferences.setModel('web_search', 'model-b')
+    preferences.setModel('web_research', 'model-b')
     mount(ChatPanel)
 
     const request = transportOptions.prepareSendMessagesRequest?.({
@@ -154,7 +154,7 @@ describe('ChatPanel', () => {
     })
 
     expect(request?.body).toEqual(
-      expect.objectContaining({ agent_models: { web_search: 'model-b' } }),
+      expect.objectContaining({ agent_models: { web_research: 'model-b' } }),
     )
   })
 
@@ -934,7 +934,7 @@ describe('ChatPanel', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'first',
         event: 'start',
         model: 'web-model',
@@ -944,7 +944,7 @@ describe('ChatPanel', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'first',
         event: 'text',
         text: 'live research',
@@ -953,7 +953,7 @@ describe('ChatPanel', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'first',
         event: 'complete',
         input_tokens: 5,
@@ -964,7 +964,7 @@ describe('ChatPanel', () => {
     })
     await nextTick()
 
-    expect(wrapper.findAll('[data-specialist="web_search"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-specialist="web_research"]')).toHaveLength(1)
     expect(wrapper.get('[data-layout-region="specialist-aside"]').text()).toContain('live research')
     expect(messages.value).not.toContainEqual(expect.objectContaining({ id: 'live research' }))
     expect(await new SessionDatabase().read('transient-test')).toEqual({
@@ -981,7 +981,7 @@ describe('ChatPanel', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'valid',
         event: 'start',
         model: 'web-model',
@@ -993,7 +993,7 @@ describe('ChatPanel', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'invalid',
         event: 'start',
         model: 'web-model',
@@ -1001,9 +1001,9 @@ describe('ChatPanel', () => {
     })
     await nextTick()
 
-    const panels = wrapper.findAll('[data-specialist="web_search"]')
+    const panels = wrapper.findAll('[data-specialist="web_research"]')
     expect(panels).toHaveLength(1)
-    expect(panels[0]?.text()).toContain('Web search')
+    expect(panels[0]?.text()).toContain('Web research')
     expect(panels[0]?.text()).toContain('Input: Unavailable')
   })
 
@@ -1017,7 +1017,7 @@ describe('ChatPanel', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'custom_tools',
+        specialist: 'shopping',
         invocation_id: 'custom-1',
         event: 'start',
         model: 'custom-model',
@@ -1032,13 +1032,13 @@ describe('ChatPanel', () => {
     await wrapper.get('[aria-label="Stop generating"]').trigger('click')
     await nextTick()
     const aside = wrapper.get('[data-layout-region="specialist-aside"]')
-    expect(aside.text()).toContain('Custom tools')
+    expect(aside.text()).toContain('Shopping')
     expect(aside.text()).toContain('cancelled')
 
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'web-1',
         event: 'start',
         model: 'web-model',
@@ -1059,7 +1059,7 @@ describe('ChatPanel', () => {
       chatOptions.onData?.({
         type: 'data-delegated-specialist',
         data: {
-          specialist: 'web_search',
+          specialist: 'web_research',
           invocation_id,
           event: 'start',
           model: 'web-model',
@@ -1069,7 +1069,7 @@ describe('ChatPanel', () => {
       chatOptions.onData?.({
         type: 'data-delegated-specialist',
         data: {
-          specialist: 'web_search',
+          specialist: 'web_research',
           invocation_id,
           event: 'complete',
           input_tokens: invocation_id === 'first' ? 2 : 7,
@@ -1136,5 +1136,69 @@ describe('ChatPanel', () => {
     await vi.waitFor(() =>
       expect(rehydratedWrapper.find('[data-role="user"] audio').exists()).toBe(true),
     )
+  })
+
+  // Questions form: the orchestrator's ask_user tool part, answered as a normal user message.
+  const askUser = (state: 'input-available' | 'output-available' = 'output-available') => ({
+    type: 'tool-ask_user',
+    toolCallId: 'c1',
+    state,
+    input: { known: 'a mouse', missing: 'hand' },
+    output: {
+      kind: 'ask_user',
+      title: 'To refine my advice',
+      intro: '',
+      questions: [{ question: 'Left or right handed?', options: ['Left', 'Right'] }],
+      submit_label: 'Validate my preferences',
+    },
+  })
+
+  it('sends the answers as the next user message', async () => {
+    useSessionStore().createSession()
+    messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'a mouse' }] },
+      { id: 'a1', role: 'assistant', parts: [askUser()] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    await wrapper.get('[role="radio"]').trigger('click')
+    await wrapper.get('button[type="submit"]').trigger('submit')
+    await wrapper.get('[data-testid="ask-user-form"] form').trigger('submit')
+
+    expect(sendMessage).toHaveBeenCalledWith({ text: '1. Left or right handed?: Left' })
+  })
+
+  it('shows an answered batch read-only', async () => {
+    useSessionStore().createSession()
+    messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'a mouse' }] },
+      { id: 'a1', role: 'assistant', parts: [askUser()] },
+      {
+        id: 'u2',
+        role: 'user',
+        parts: [{ type: 'text', text: '1. Left or right handed?: Right' }],
+      },
+    ]
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    const form = wrapper.get('[data-testid="ask-user-form"]')
+    expect(form.find('button[type="submit"]').exists()).toBe(false)
+    expect(form.get('[role="radio"][aria-checked="true"]').attributes('value')).toBe('Right')
+  })
+
+  it('does not send answers while the assistant is still answering', async () => {
+    status.value = 'streaming'
+    useSessionStore().createSession()
+    messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'a mouse' }] },
+      { id: 'a1', role: 'assistant', parts: [askUser()] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    await wrapper.get('[data-testid="ask-user-form"] form').trigger('submit')
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 })

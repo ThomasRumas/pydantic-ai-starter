@@ -6,9 +6,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request
+from starlette.requests import HTTPConnection
 
 from src.application.ports import (
     AgentBuilder,
+    LogStream,
     ModelCatalog,
     RunObserverFactory,
     SessionMetricsStore,
@@ -47,6 +49,10 @@ def get_tracker_factory(request: Request) -> RunObserverFactory:
     return request.app.state.tracker_factory
 
 
+def get_log_stream(connection: HTTPConnection) -> LogStream:
+    return connection.app.state.log_stream
+
+
 def get_max_upload_bytes(request: Request) -> int:
     return request.app.state.max_upload_bytes
 
@@ -58,3 +64,4 @@ ModelCatalogDep = Annotated[ModelCatalog, Depends(get_model_catalog)]
 AgentBuilderDep = Annotated[AgentBuilder, Depends(get_agent_builder)]
 RunObserverFactoryDep = Annotated[RunObserverFactory, Depends(get_tracker_factory)]
 MaxUploadBytesDep = Annotated[int, Depends(get_max_upload_bytes)]
+LogStreamDep = Annotated[LogStream, Depends(get_log_stream)]

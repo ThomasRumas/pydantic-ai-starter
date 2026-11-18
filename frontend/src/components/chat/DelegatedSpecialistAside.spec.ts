@@ -4,7 +4,7 @@ import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
 
 const panels = [
   {
-    specialist: 'web_search' as const,
+    specialist: 'web_research' as const,
     invocation_id: 'first',
     status: 'failed' as const,
     text: 'Research failed.',
@@ -25,7 +25,7 @@ const panels = [
     total_tokens: 7,
   },
   {
-    specialist: 'web_search' as const,
+    specialist: 'web_research' as const,
     invocation_id: 'second',
     status: 'cancelled' as const,
     text: '',
@@ -53,7 +53,7 @@ describe('DelegatedSpecialistAside', () => {
     expect(wrapper.findAll('[data-specialist]')).toHaveLength(2)
     expect(
       wrapper.findAll('[data-specialist]').map((item) => item.attributes('data-specialist')),
-    ).toEqual(['web_search', 'web_search'])
+    ).toEqual(['web_research', 'web_research'])
     expect(wrapper.text()).toContain('search: failed — offline')
     expect(wrapper.text()).toContain('search: result available')
     expect(wrapper.text()).toContain('cancelled')

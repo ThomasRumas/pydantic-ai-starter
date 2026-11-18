@@ -42,7 +42,9 @@ def test_valid_string_list_passes_through_verbatim(items: list[str]) -> None:
 
 
 # `null` is a hypothesis counterexample the generator rarely redraws, so pin it deterministically.
-@pytest.mark.parametrize("raw", ["null", "true", "123", '"http://x.example"', '{"a": 1}', "garbage"])
+@pytest.mark.parametrize(
+    "raw", ["null", "true", "123", '"http://x.example"', '{"a": 1}', "garbage"]
+)
 def test_non_list_json_values_are_rejected(raw: str, monkeypatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", raw)
     get_settings.cache_clear()
@@ -67,7 +69,10 @@ def test_non_string_items_never_reach_cors_origins(items: list[bool | int | None
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [('["https://a.example"]', ["https://a.example"]), ('json:["https://b.example"]', ["https://b.example"])],
+    [
+        ('["https://a.example"]', ["https://a.example"]),
+        ('json:["https://b.example"]', ["https://b.example"]),
+    ],
 )
 def test_json_array_is_accepted_in_both_supported_forms(
     raw: str, expected: list[str], monkeypatch
@@ -138,3 +143,15 @@ def test_cache_clear_rereads_environment(monkeypatch) -> None:
         assert cached.cors_origins == DEFAULT_CORS_ORIGINS
     finally:
         get_settings.cache_clear()
+
+
+def test_the_travel_server_defaults_match_compose_and_can_be_overridden(monkeypatch) -> None:
+    defaults = Settings()
+    assert defaults.trvl_url == "http://127.0.0.1:10001/mcp"
+    assert defaults.trvl_token.get_secret_value() == "local-dev-token"
+    monkeypatch.setenv("TRVL_URL", "http://trvl:8080/mcp")
+    monkeypatch.setenv("TRVL_TOKEN", "secret")
+    overridden = Settings()
+    assert overridden.trvl_url == "http://trvl:8080/mcp"
+    assert overridden.trvl_token.get_secret_value() == "secret"
+    assert "secret" not in repr(overridden)

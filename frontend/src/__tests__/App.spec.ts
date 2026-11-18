@@ -1,9 +1,18 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import App from '../App.vue'
 import { useSessionStore } from '../stores/session/session'
+
+const toast = vi.hoisted(() => ({
+  success: vi.fn<(message: string, options?: unknown) => void>(),
+  error: vi.fn<(message: string) => void>(),
+}))
+vi.mock('vue-sonner', async () => {
+  const { defineComponent } = await import('vue')
+  return { toast, Toaster: defineComponent({ render: () => null }) }
+})
 
 const sendMessage = vi
   .fn<(message: { text: string }) => Promise<void>>()
@@ -156,7 +165,7 @@ describe('App', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'web-search-1',
         event: 'start',
         model: 'specialist-model',
@@ -166,7 +175,7 @@ describe('App', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'web-search-1',
         event: 'text',
         text: 'Live research',
@@ -175,7 +184,7 @@ describe('App', () => {
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
-        specialist: 'web_search',
+        specialist: 'web_research',
         invocation_id: 'web-search-1',
         event: 'complete',
         input_tokens: 12,
@@ -188,9 +197,9 @@ describe('App', () => {
 
     const chat = wrapper.get('[data-layout-region="chat"]')
     const aside = chat.get('[data-layout-region="specialist-aside"]')
-    const specialist = aside.get('[data-specialist="web_search"]')
+    const specialist = aside.get('[data-specialist="web_research"]')
     expect(aside.attributes('aria-label')).toBe('Delegated specialist work')
-    expect(aside.text()).toContain('Web search')
+    expect(aside.text()).toContain('Web research')
     expect(aside.text()).not.toContain('Delegated work')
     expect(
       aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded'),
@@ -455,12 +464,32 @@ describe('App', () => {
     await vi.waitFor(() => expect(wrapper.find('[data-agent="orchestrator"]').exists()).toBe(true))
 
     expect(wrapper.text()).toContain('Agent administration')
-    expect(wrapper.find('[aria-label="AI chat console"]').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="AI chat console"]').attributes('style')).toContain(
+      'display: none',
+    )
     expect(wrapper.get('#admin-model-orchestrator').findAll('option')).toHaveLength(2)
 
     await wrapper.get('[aria-label="Open chat view"]').trigger('click')
-    expect(wrapper.get('[aria-label="AI chat console"]')).toBeTruthy()
+    expect(wrapper.get('[aria-label="AI chat console"]').attributes('style') ?? '').not.toContain(
+      'display: none',
+    )
     expect(wrapper.find('[data-agent="orchestrator"]').exists()).toBe(false)
+  })
+
+  it('keeps the chat mounted while the logs are shown, so a running answer survives', async () => {
+    const wrapper = mount(App)
+
+    await wrapper.get('[aria-label="Open backend logs"]').trigger('click')
+
+    expect(wrapper.text()).toContain('Backend logs')
+    expect(wrapper.get('[aria-label="AI chat console"]').attributes('style')).toContain(
+      'display: none',
+    )
+    await wrapper.get('[aria-label="Open chat view"]').trigger('click')
+    expect(wrapper.get('[aria-label="AI chat console"]').attributes('style') ?? '').not.toContain(
+      'display: none',
+    )
+    expect(wrapper.find('[aria-label="Backend logs"]').exists()).toBe(false)
   })
 
   it('renders user and assistant text while ignoring unsupported parts', () => {
@@ -546,23 +575,80 @@ describe('App', () => {
     expect(clearError).not.toHaveBeenCalled()
   })
 
-  it('deletes a session immediately without selecting its row', async () => {
+  function confirmationDialog(): HTMLElement | null {
+    return document.body.querySelector<HTMLElement>('[role="alertdialog"]')
+  }
+  function dialogButton(label: string): HTMLButtonElement {
+    const button = [...(confirmationDialog()?.querySelectorAll('button') ?? [])].find(
+      (candidate) => candidate.textContent?.trim() === label,
+    )
+    if (!button) throw new Error(`No "${label}" button in the dialog`)
+    return button
+  }
+
+  it('asks for confirmation before deleting a session, then announces it', async () => {
     const store = useSessionStore()
     const first = store.createSession()
     const second = store.createSession()
     first.title = 'First chat'
     second.title = 'Second chat'
-    const deleteSession = vi.spyOn(store, 'deleteSession')
+    // IndexedDB is not available here: the store's own persistence is covered by its spec.
+    const remove = store.deleteSession
+    const deleteSession = vi.spyOn(store, 'deleteSession').mockImplementation(async (id) => {
+      await remove(id)
+      return true
+    })
     const selectSession = vi.spyOn(store, 'selectSession')
-    const wrapper = mount(App)
+    const wrapper = mount(App, { attachTo: document.body })
 
     await wrapper.get(`[aria-label="Delete ${first.title}"]`).trigger('click')
+    await flushPromises()
+
+    expect(confirmationDialog()?.textContent).toContain('First chat')
+    expect(deleteSession).not.toHaveBeenCalled()
+    expect(store.sessions).toHaveLength(2)
+
+    dialogButton('Delete').click()
+    await flushPromises()
 
     expect(deleteSession).toHaveBeenCalledWith(first.id)
     expect(selectSession).not.toHaveBeenCalled()
     expect(store.sessions.map(({ id }) => id)).toEqual([second.id])
+    expect(toast.success).toHaveBeenCalledWith('Session deleted', expect.anything())
     expect(wrapper.text()).not.toContain(first.title)
-    expect(wrapper.text()).toContain(second.title)
+  })
+
+  it('keeps the session and stays silent when the deletion is cancelled', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    first.title = 'First chat'
+    const deleteSession = vi.spyOn(store, 'deleteSession')
+    const wrapper = mount(App, { attachTo: document.body })
+
+    await wrapper.get(`[aria-label="Delete ${first.title}"]`).trigger('click')
+    await flushPromises()
+    dialogButton('Cancel').click()
+    await flushPromises()
+
+    expect(deleteSession).not.toHaveBeenCalled()
+    expect(store.sessions.map(({ id }) => id)).toEqual([first.id])
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('reports an error instead of a success when the session could not be removed', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    first.title = 'First chat'
+    vi.spyOn(store, 'deleteSession').mockResolvedValue(false)
+    const wrapper = mount(App, { attachTo: document.body })
+
+    await wrapper.get(`[aria-label="Delete ${first.title}"]`).trigger('click')
+    await flushPromises()
+    dialogButton('Delete').click()
+    await flushPromises()
+
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalled()
   })
 
   it.each(['submitted', 'streaming'] as const)(
@@ -593,22 +679,22 @@ describe('App', () => {
     },
   )
 
-  it('deletes the active session using the store fallback without confirmation', async () => {
+  it('deletes the active session using the store fallback once confirmed', async () => {
     const store = useSessionStore()
     const first = store.createSession()
     const second = store.createSession()
     first.title = 'First chat'
     second.title = 'Second chat'
     store.selectSession(first.id)
-    const confirm = vi.spyOn(window, 'confirm')
-    const wrapper = mount(App)
+    const wrapper = mount(App, { attachTo: document.body })
 
     await wrapper.get(`[aria-label="Delete ${first.title}"]`).trigger('click')
-    await nextTick()
+    await flushPromises()
+    dialogButton('Delete').click()
+    await flushPromises()
 
     expect(store.activeSessionId).toBe(second.id)
     expect(store.sessions.map(({ id }) => id)).toEqual([second.id])
-    expect(confirm).not.toHaveBeenCalled()
   })
 
   it('shows retry on error and clears the conversation for new chat', async () => {

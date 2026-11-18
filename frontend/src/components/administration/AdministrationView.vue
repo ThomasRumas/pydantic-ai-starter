@@ -29,7 +29,7 @@ function selectModel(agent: string, event: Event) {
     <template v-else>
       <Card v-for="agent in agents" :key="agent.name" :data-agent="agent.name">
         <CardHeader>
-          <CardTitle class="capitalize">{{ agent.name.replaceAll('_', ' ') }}</CardTitle>
+          <CardTitle class="capitalize">{{ agent.name.replace(/_/g, ' ') }}</CardTitle>
         </CardHeader>
         <CardContent class="flex flex-col gap-3">
           <p class="text-sm text-muted-foreground">

@@ -7,6 +7,7 @@ type StoredSession = { id: string; title: string; messages: unknown[]; model?: s
 const stored = new Map<string, StoredSession>()
 const listFailure = { value: false }
 const updateFailure = { value: false }
+const deleteFailure = { value: false }
 vi.mock('../../services/session/session.database', () => ({
   SessionDatabase: class {
     async list() {
@@ -24,6 +25,7 @@ vi.mock('../../services/session/session.database', () => ({
       stored.set(session.id, session)
     }
     async delete(id: string) {
+      if (deleteFailure.value) throw new Error('delete failed')
       stored.delete(id)
     }
     async clear() {
@@ -37,6 +39,7 @@ describe('session store', () => {
     stored.clear()
     listFailure.value = false
     updateFailure.value = false
+    deleteFailure.value = false
     vi.stubGlobal('indexedDB', undefined)
     vi.stubGlobal('crypto', { randomUUID: vi.fn<() => string>(() => 'uuid-1') })
   })
@@ -103,6 +106,22 @@ describe('session store', () => {
     expect(store.sessions.map(({ id }) => id)).toEqual([second.id])
     expect(store.activeSessionId).toBe(second.id)
     expect(stored.has(first.id)).toBe(false)
+  })
+
+  it('tells whether the deletion reached storage, so callers only announce real ones', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const store = useSessionStore()
+    await store.getSessions()
+    const first = store.createSession()
+    const second = store.createSession()
+    await Promise.resolve()
+
+    expect(await store.deleteSession('unknown')).toBe(false)
+    expect(await store.deleteSession(first.id)).toBe(true)
+    deleteFailure.value = true
+    expect(await store.deleteSession(second.id)).toBe(false)
+    expect(store.sessions).toEqual([])
+    warning.mockRestore()
   })
 
   it('deletes the final session without creating a replacement', async () => {
@@ -183,6 +202,33 @@ describe('session store', () => {
     store.appendCompletedExchange([
       { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'more' }] },
       { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: 'reply' }, filePart] },
+    ] as never)
+    expect(store.activeSession?.messages).toHaveLength(2)
+  })
+
+  it('keeps finished context tool results with the answer, and nothing else from the run', async () => {
+    const store = useSessionStore()
+    await store.getSessions()
+    store.createSession()
+    const shopping = {
+      type: 'tool-shopping',
+      toolCallId: 'c1',
+      state: 'output-available',
+      input: { product: 'mouse' },
+      output: { kind: 'shopping' },
+    }
+    store.appendCompletedExchange([
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'mouse' }] },
+      { id: 'a', role: 'assistant', parts: [shopping, { type: 'text', text: 'Here you go' }] },
+    ] as never)
+    expect(store.activeSession?.messages[1]?.parts).toEqual([
+      shopping,
+      { type: 'text', text: 'Here you go' },
+    ])
+
+    store.appendCompletedExchange([
+      { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'more' }] },
+      { id: 'a2', role: 'assistant', parts: [{ ...shopping, state: 'input-available' }] },
     ] as never)
     expect(store.activeSession?.messages).toHaveLength(2)
   })

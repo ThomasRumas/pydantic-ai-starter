@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.application.ports import (
     AgentBuilder,
+    LogStream,
     ModelCatalog,
     RunObserverFactory,
     SessionMetricsStore,
@@ -45,6 +46,7 @@ def create_app(
     model_catalog: ModelCatalog,
     agent_builder: AgentBuilder,
     tracker_factory: RunObserverFactory,
+    log_stream: LogStream,
     max_upload_bytes: int = MAX_UPLOAD_BYTES_DEFAULT,
 ) -> FastAPI:
     app = FastAPI(title="Pydantic AI Starter API", lifespan=lifespan)
@@ -53,6 +55,7 @@ def create_app(
     app.state.model_catalog = model_catalog
     app.state.agent_builder = agent_builder
     app.state.tracker_factory = tracker_factory
+    app.state.log_stream = log_stream
     app.state.max_upload_bytes = max_upload_bytes
     app.add_middleware(
         CORSMiddleware,

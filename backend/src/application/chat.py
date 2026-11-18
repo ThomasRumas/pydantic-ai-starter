@@ -21,8 +21,9 @@ from src.domain.errors import InvalidModelSelectionError
 @dataclass(frozen=True, slots=True)
 class ChatPlan:
     orchestrator: AgentSettings
-    web_search: AgentSettings
-    custom_tools: AgentSettings
+    web_research: AgentSettings
+    shopping: AgentSettings
+    travel: AgentSettings
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +34,9 @@ class PrepareChat:
         resolver = ConfigurationResolver(self.configuration)
         return ChatPlan(
             orchestrator=resolver.resolve(AgentRole.ORCHESTRATOR),
-            web_search=resolver.resolve(AgentRole.WEB_SEARCH),
-            custom_tools=resolver.resolve(AgentRole.CUSTOM_TOOLS),
+            web_research=resolver.resolve(AgentRole.WEB_RESEARCH),
+            shopping=resolver.resolve(AgentRole.SHOPPING),
+            travel=resolver.resolve(AgentRole.TRAVEL),
         )
 
 
@@ -75,8 +77,9 @@ class PrepareChatAgent:
             return (
                 self.agent_builder(
                     orchestrator,
-                    web_search_settings=plan.web_search,
-                    custom_tools_settings=plan.custom_tools,
+                    web_research_settings=plan.web_research,
+                    shopping_settings=plan.shopping,
+                    travel_settings=plan.travel,
                     specialist_event_sink=specialist_event_sink,
                     tracker=tracker,
                     context_window=orchestrator.context_window,
@@ -86,8 +89,9 @@ class PrepareChatAgent:
         return (
             self.agent_builder(
                 orchestrator,
-                web_search_settings=plan.web_search,
-                custom_tools_settings=plan.custom_tools,
+                web_research_settings=plan.web_research,
+                shopping_settings=plan.shopping,
+                travel_settings=plan.travel,
                 specialist_event_sink=specialist_event_sink,
             ),
             None,

@@ -19,7 +19,7 @@ function agentsPayload(searchModels: Array<{ id: string }> = [{ id: 'gamma' }]) 
         models: [{ id: 'alpha' }, { id: 'beta' }],
       },
       {
-        name: 'web_search',
+        name: 'web_research',
         provider: 'https://search.example/v1',
         default_model: 'gamma',
         models: searchModels,
@@ -91,10 +91,10 @@ describe('AdministrationView', () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => agentsPayload([]) })
     const wrapper = await mountLoaded()
 
-    const select = wrapper.get('#admin-model-web_search')
+    const select = wrapper.get('#admin-model-web_research')
     expect(select.attributes('disabled')).toBeDefined()
     expect(select.text()).toContain('Backend default (gamma)')
-    const card = wrapper.get('[data-agent="web_search"]')
+    const card = wrapper.get('[data-agent="web_research"]')
     expect(card.find('[role="alert"]').text()).toContain('No models are available')
   })
 
@@ -109,7 +109,7 @@ describe('AdministrationView', () => {
     expect(card.text()).toContain('no longer available from this provider')
     expect(wrapper.get('#admin-model-orchestrator').element).toHaveProperty('value', '')
     // the other agent is untouched
-    expect(wrapper.find('[data-agent="web_search"] [role="status"]').exists()).toBe(false)
+    expect(wrapper.find('[data-agent="web_research"] [role="status"]').exists()).toBe(false)
   })
 
   it('warns when browser storage is unavailable', async () => {

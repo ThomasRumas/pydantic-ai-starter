@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
@@ -21,9 +21,15 @@ class Settings(BaseSettings):
 
     # NoDecode keeps the raw string: pydantic-settings drops any env value that json-decodes to
     # `null`, so `CORS_ORIGINS=null` would silently fall back to the dev origins instead of failing.
-    cors_origins: Annotated[list[str], NoDecode] = DEFAULT_CORS_ORIGINS  # env CORS_ORIGINS, json array
+    cors_origins: Annotated[list[str], NoDecode] = (
+        DEFAULT_CORS_ORIGINS  # env CORS_ORIGINS, json array
+    )
     config_path: Path = DEFAULT_CONFIG_PATH  # env CONFIG_PATH
     max_upload_bytes: Annotated[int, Field(ge=1)] = MAX_UPLOAD_BYTES_DEFAULT  # env MAX_UPLOAD_BYTES
+    searxng_url: str = "http://127.0.0.1:10000"  # env SEARXNG_URL
+    trvl_url: str = "http://127.0.0.1:10001/mcp"  # env TRVL_URL
+    trvl_token: SecretStr = SecretStr("local-dev-token")  # env TRVL_TOKEN, same as compose.yml
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"  # env LOG_LEVEL
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -16,7 +16,7 @@ class DelegatedSpecialistEvent(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    specialist: Literal["web_search", "custom_tools"]
+    specialist: Literal["web_research", "shopping", "travel"]
     invocation_id: str = Field(min_length=1)
     event: EventName
     text: str | None = None
@@ -72,7 +72,7 @@ class DelegatedSpecialistEvent(BaseModel):
 
     @classmethod
     def from_domain(cls, event: DelegationEvent) -> DelegatedSpecialistEvent:
-        if event.specialist.value not in {"web_search", "custom_tools"}:
+        if event.specialist.value not in {"web_research", "shopping", "travel"}:
             raise ValueError("orchestrator cannot be serialized as a specialist event")
         return cls(
             specialist=event.specialist.value,

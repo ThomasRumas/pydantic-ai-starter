@@ -71,8 +71,8 @@ def test_specialised_agents_inherit_the_resolved_defaults() -> None:
     discovered = _run(AgentConfiguration(_settings()), catalog)
 
     resolver = ConfigurationResolver(discovered.configuration)
-    assert resolver.resolve(AgentRole.WEB_SEARCH).model == "first"
-    assert resolver.resolve(AgentRole.CUSTOM_TOOLS).model == "first"
+    assert resolver.resolve(AgentRole.WEB_RESEARCH).model == "first"
+    assert resolver.resolve(AgentRole.SHOPPING).model == "first"
 
 
 def test_per_role_provider_overrides_get_their_own_discovery() -> None:
@@ -81,14 +81,14 @@ def test_per_role_provider_overrides_get_their_own_discovery() -> None:
         {(BASE_URL, "key"): _models("shared"), search_key: _models("search-only")}
     )
     configuration = AgentConfiguration(
-        _settings(), {AgentRole.WEB_SEARCH: AgentSettingsOverride(api_key="search-key")}
+        _settings(), {AgentRole.WEB_RESEARCH: AgentSettingsOverride(api_key="search-key")}
     )
 
     discovered = _run(configuration, catalog)
 
     resolver = ConfigurationResolver(discovered.configuration)
-    assert resolver.resolve(AgentRole.WEB_SEARCH).model == "search-only"
-    assert resolver.resolve(AgentRole.CUSTOM_TOOLS).model == "shared"
+    assert resolver.resolve(AgentRole.WEB_RESEARCH).model == "search-only"
+    assert resolver.resolve(AgentRole.SHOPPING).model == "shared"
     assert catalog.queries == [(BASE_URL, "key"), search_key]  # one query per distinct provider
 
 
@@ -120,13 +120,13 @@ def test_configured_model_absent_from_the_provider_fails_with_agent_and_provider
     catalog = RecordingCatalog({(BASE_URL, "key"): _models("only")})
 
     configuration = AgentConfiguration(
-        _settings(), {AgentRole.WEB_SEARCH: AgentSettingsOverride(model="missing-model")}
+        _settings(), {AgentRole.WEB_RESEARCH: AgentSettingsOverride(model="missing-model")}
     )
 
     with pytest.raises(ConfigError) as raised:
         _run(configuration, catalog)
 
-    assert "web_search" in str(raised.value)
+    assert "web_research" in str(raised.value)
     assert "missing-model" in str(raised.value)
     assert BASE_URL in str(raised.value)
 
@@ -150,7 +150,7 @@ def test_discovery_queries_each_distinct_provider_exactly_once(
         {}
         if search is None
         else {
-            AgentRole.WEB_SEARCH: AgentSettingsOverride(
+            AgentRole.WEB_RESEARCH: AgentSettingsOverride(
                 api_key=search["api_key"], base_url=search["base_url"]
             )
         }

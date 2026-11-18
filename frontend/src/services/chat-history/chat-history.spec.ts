@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanOutgoingChatHistory } from './chat-history'
+import { cleanOutgoingChatHistory, isContextToolPart } from './chat-history'
 
 describe('cleanOutgoingChatHistory', () => {
   it('removes client-only reasoning fields while preserving complete multi-turn history', () => {
@@ -62,5 +62,17 @@ describe('cleanOutgoingChatHistory', () => {
     ]
 
     expect(cleanOutgoingChatHistory(messages)).toEqual(messages)
+  })
+})
+
+describe('isContextToolPart', () => {
+  it('keeps finished results of the orchestrator tools, nothing else', () => {
+    expect(isContextToolPart({ type: 'tool-shopping', state: 'output-available' })).toBe(true)
+    expect(isContextToolPart({ type: 'tool-web_research', state: 'output-available' })).toBe(true)
+    expect(isContextToolPart({ type: 'tool-ask_user', state: 'output-available' })).toBe(true)
+    expect(isContextToolPart({ type: 'tool-travel', state: 'output-available' })).toBe(true)
+    expect(isContextToolPart({ type: 'tool-shopping', state: 'input-available' })).toBe(false)
+    expect(isContextToolPart({ type: 'tool-other', state: 'output-available' })).toBe(false)
+    expect(isContextToolPart({ type: 'text' })).toBe(false)
   })
 })

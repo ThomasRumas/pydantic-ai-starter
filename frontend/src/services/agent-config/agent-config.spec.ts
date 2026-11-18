@@ -24,7 +24,7 @@ describe('fetchAgentConfigurations', () => {
             ],
           },
           {
-            name: 'web_search',
+            name: 'web_research',
             provider: 'https://api.example/v1',
             default_model: 'gpt-4o-mini',
             models: [],
@@ -44,7 +44,7 @@ describe('fetchAgentConfigurations', () => {
         ],
       },
       {
-        name: 'web_search',
+        name: 'web_research',
         provider: 'https://api.example/v1',
         defaultModel: 'gpt-4o-mini',
         models: [],
@@ -69,14 +69,14 @@ describe('fetchAgentConfigurations', () => {
         agents: [
           { name: 'orchestrator', provider: 'https://api.example/v1' },
           { name: '', provider: 'https://api.example/v1', default_model: 'm' },
-          { name: 'web_search', default_model: 'm' },
-          { name: 'custom_tools', provider: 'p', default_model: 'm' },
+          { name: 'web_research', default_model: 'm' },
+          { name: 'shopping', provider: 'p', default_model: 'm' },
           null,
         ],
       }),
     })
 
-    expect((await fetchAgentConfigurations('')).map(({ name }) => name)).toEqual(['custom_tools'])
+    expect((await fetchAgentConfigurations('')).map(({ name }) => name)).toEqual(['shopping'])
   })
 
   it('rejects on a non-OK response', async () => {

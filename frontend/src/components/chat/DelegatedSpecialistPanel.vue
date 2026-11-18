@@ -47,7 +47,7 @@ function onToggle(event: Event) {
       <Badge variant="outline" :data-status="panel.status">{{ panel.status }}</Badge>
     </summary>
     <div class="mt-3 flex flex-col gap-2 border-t pt-3" data-specialist-content>
-      <div v-if="panel.text" v-html="renderAssistantMarkdown(panel.text)" />
+      <div v-if="panel.text" class="markdown" v-html="renderAssistantMarkdown(panel.text)" />
       <Badge
         v-for="activity in panel.activities"
         :key="activity.id"

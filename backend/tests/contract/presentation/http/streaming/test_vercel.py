@@ -5,12 +5,10 @@ import asyncio
 import anyio
 import pytest
 from pydantic import ValidationError
-from pydantic_ai.messages import PartDeltaEvent, TextPartDelta
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pydantic_ai.ui.vercel_ai.response_types import BaseChunk, DataChunk
 from src.domain.agents import AgentRole
 from src.domain.delegation import DelegationEvent, DelegationEventKind
-from src.infrastructure.agents.event_mapping import native_event_to_domain_event
 from src.presentation.http.streaming.schemas import DelegatedSpecialistEvent
 from src.presentation.http.streaming.vercel import (
     DelegationBroker,
@@ -21,7 +19,7 @@ _STOP = object()
 
 
 def start_event(
-    invocation_id: str = "invocation-1", *, specialist: AgentRole | str = AgentRole.WEB_SEARCH
+    invocation_id: str = "invocation-1", *, specialist: AgentRole | str = AgentRole.WEB_RESEARCH
 ) -> DelegationEvent:
     specialist = AgentRole(specialist)
     return DelegationEvent(
@@ -109,12 +107,12 @@ def test_event_payload_is_strictly_validated() -> None:
     assert start_event()
     with pytest.raises(ValidationError):
         DelegatedSpecialistEvent(
-            specialist="web_search", invocation_id="invocation-1", event="text"
+            specialist="web_research", invocation_id="invocation-1", event="text"
         )
     with pytest.raises(ValidationError):
         DelegatedSpecialistEvent.model_validate(
             {
-                "specialist": "web_search",
+                "specialist": "web_research",
                 "invocation_id": "invocation-1",
                 "event": "start",
                 "model": "model",
@@ -165,21 +163,8 @@ def test_event_payload_rejects_invalid_metadata_and_usage(
 ) -> None:
     with pytest.raises(ValidationError):
         DelegatedSpecialistEvent.model_validate(
-            {"specialist": "web_search", "invocation_id": "invocation-1", **payload}
+            {"specialist": "web_research", "invocation_id": "invocation-1", **payload}
         )
-
-
-def test_native_text_delta_maps_without_fabricating_events() -> None:
-    event = PartDeltaEvent(index=0, delta=TextPartDelta(content_delta="hello"))
-    payload = native_event_to_domain_event(AgentRole.WEB_SEARCH, "invocation-1", event)
-    assert payload is not None
-    assert DelegatedSpecialistEvent.from_domain(payload).model_dump(exclude_none=True) == {
-        "specialist": "web_search",
-        "invocation_id": "invocation-1",
-        "event": "text",
-        "text": "hello",
-    }
-    assert native_event_to_domain_event(AgentRole.WEB_SEARCH, "invocation-1", object()) is None
 
 
 @pytest.mark.anyio
@@ -187,7 +172,7 @@ async def test_broker_preserves_order_and_closes_active_specialists() -> None:
     broker = DelegationBroker()
     await broker.publish(start_event())
     await broker.publish(
-        DelegationEvent(AgentRole.WEB_SEARCH, "invocation-1", DelegationEventKind.TEXT, text="x")
+        DelegationEvent(AgentRole.WEB_RESEARCH, "invocation-1", DelegationEventKind.TEXT, text="x")
     )
     await broker.close()
 
@@ -216,7 +201,7 @@ async def test_broker_tracks_repeated_specialist_invocations_independently() -> 
     await broker.publish(start_event("second"))
     await broker.publish(
         DelegationEvent(
-            specialist=AgentRole.WEB_SEARCH,
+            specialist=AgentRole.WEB_RESEARCH,
             invocation_id="first",
             kind=DelegationEventKind.COMPLETE,
             input_tokens=3,
@@ -280,7 +265,7 @@ async def test_adapter_closes_active_specialist_on_primary_stream_error(
     broker = CleanupProbeBroker()
     adapter.broker = broker
     stream = install_probe_stream(monkeypatch, broker, [RuntimeError("stream failed")])
-    await broker.publish(start_event(specialist="custom_tools"))
+    await broker.publish(start_event(specialist="shopping"))
 
     chunks: list[BaseChunk] = []
     with pytest.raises(RuntimeError, match="stream failed"):

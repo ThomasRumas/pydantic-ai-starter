@@ -12,6 +12,7 @@ from src.domain.agents import AgentConfiguration, AgentSettings
 from src.domain.model_info import ModelMetadata
 from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS
+from src.infrastructure.observability.log_hub import LogHub
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
 from src.infrastructure.observability.session_store import InMemorySessionMetricsStore
 from src.presentation.http.app import create_app
@@ -26,7 +27,7 @@ BOUNDARY_MODELS = {
     "ErrorPayload",
 }
 # /chat is the documented streaming exception (http-api rule 004): the SDK adapter returns Response.
-STREAMING_PATHS = {"/chat"}
+STREAMING_PATHS = {"/chat", "/logs/ws"}
 # /health is a liveness constant with no domain input to map (rule 01-routes payload mapping).
 MAPPER_EXEMPT_PATHS = STREAMING_PATHS | {"/health"}
 BARE_ANNOTATIONS = {"dict", "Any", "Response"}
@@ -52,6 +53,7 @@ def _app(model_catalog: ModelCatalog) -> FastAPI:
         model_catalog=model_catalog,
         agent_builder=lambda settings, **kwargs: object(),
         tracker_factory=lambda session: RunTracker(session=session),
+        log_stream=LogHub(),
     )
 
 
@@ -73,7 +75,7 @@ def test_agents_wire_body_is_named_by_the_boundary_model() -> None:
                 "default_model": "configured-model",
                 "models": [entry],
             }
-            for name in ("orchestrator", "web_search", "custom_tools")
+            for name in ("orchestrator", "web_research", "shopping", "travel")
         ]
     }
     assert "key" not in response.text  # the configured api_key never reaches the wire
