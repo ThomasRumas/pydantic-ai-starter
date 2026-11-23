@@ -8,7 +8,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from '@lucide/vue'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { Toaster as Sonner } from 'vue-sonner'
 
 const props = defineProps<ToasterProps>()

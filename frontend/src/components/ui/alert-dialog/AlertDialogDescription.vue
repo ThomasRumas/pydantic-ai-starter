@@ -2,7 +2,7 @@
 import type { AlertDialogDescriptionProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { reactiveOmit } from '@vueuse/core'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { AlertDialogDescription } from 'reka-ui'
 
 const props = defineProps<AlertDialogDescriptionProps & { class?: HTMLAttributes['class'] }>()
