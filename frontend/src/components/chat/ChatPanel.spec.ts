@@ -1201,4 +1201,104 @@ describe('ChatPanel', () => {
     await wrapper.get('[data-testid="ask-user-form"] form').trigger('submit')
     expect(sendMessage).not.toHaveBeenCalled()
   })
+
+  it('shows the Empty thread state and no scroller when the session has no messages', async () => {
+    useSessionStore().createSession()
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    expect(wrapper.get('[data-slot="empty"] [data-slot="empty-title"]').text()).toContain(
+      'Ask anything.',
+    )
+    expect(wrapper.find('[data-slot="empty-media"], [data-slot="empty-icon"]').exists()).toBe(true)
+    expect(wrapper.find('[data-slot="message-scroller"]').exists()).toBe(false)
+  })
+
+  it('threads messages through MessageScroller items, anchoring only user turns', async () => {
+    useSessionStore().createSession()
+    messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] },
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [{ type: 'tool-x', state: 'output-available' }, { type: 'text', text: 'Hi there' }],
+      },
+    ]
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    expect(wrapper.get('[data-slot="message-scroller-viewport"]').attributes('aria-label')).toBe(
+      'Conversation',
+    )
+    const items = wrapper.findAll('[data-slot="message-scroller-item"]')
+    expect(items.map((item) => item.attributes('data-message-id'))).toEqual(['u1', 'a1'])
+    expect(items[0]?.attributes('data-scroll-anchor')).toBe('true')
+    expect(items[1]?.attributes('data-scroll-anchor')).toBe('false')
+    expect(wrapper.get('[data-slot="message-scroller-content"]').attributes('role')).toBe('log')
+
+    expect(wrapper.get('[data-role="user"] [data-slot="bubble"]').attributes('data-align')).toBe(
+      'end',
+    )
+    expect(wrapper.get('[data-role="user"] [data-slot="bubble-content"]').text()).toBe('Hello')
+    expect(wrapper.find('[data-role="assistant"] [data-slot="bubble"]').exists()).toBe(false)
+    expect(wrapper.get('[data-slot="message-scroller-button"]')).toBeTruthy()
+  })
+
+  it('marks the thread aria-busy while the chat streams', async () => {
+    useSessionStore().createSession()
+    messages.value = [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }]
+    status.value = 'streaming'
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    expect(wrapper.get('[data-slot="message-scroller-content"]').attributes('aria-busy')).toBe(
+      'true',
+    )
+
+    status.value = 'ready'
+    await nextTick()
+    expect(wrapper.get('[data-slot="message-scroller-content"]').attributes('aria-busy')).toBe(
+      'false',
+    )
+  })
+
+  it('re-anchors the scroller to the selected session messages', async () => {
+    // prior mounts hydrate async and can persist an auto-created session after their test ends
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const database = new SessionDatabase()
+    await database.clear()
+    await database.create({
+      id: 's1',
+      title: 'One',
+      messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'first' }] }],
+    })
+    await database.create({
+      id: 's2',
+      title: 'Two',
+      messages: [{ id: 'u2', role: 'user', parts: [{ type: 'text', text: 'second' }] }],
+    })
+    setActivePinia(createPinia())
+    const store = useSessionStore()
+    mount(ChatPanel)
+    await vi.waitFor(() => expect(store.sessions).toHaveLength(2))
+
+    store.selectSession('s1')
+    // the mock Chat keeps messages non-reactively, so assert the swap itself:
+    // ChatPanel hands the selected session's messages to the Chat that the keyed scroller renders
+    const chatMessageIds = () => (messages.value as { id: string }[]).map(({ id }) => id)
+    await vi.waitFor(() => expect(chatMessageIds()).toEqual(['u1']))
+    store.selectSession('s2')
+    await nextTick()
+    expect(chatMessageIds()).toEqual(['u2'])
+
+    // a re-mounted keyed provider renders the now-active session's thread
+    const remounted = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(
+        remounted
+          .findAll('[data-message-id]')
+          .map((item) => item.attributes('data-message-id')),
+      ).toEqual(['u2']),
+    )
+  })
 })

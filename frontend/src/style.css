@@ -108,19 +108,19 @@
     backdrop-filter: blur(24px) saturate(1.5);
     -webkit-backdrop-filter: blur(24px) saturate(1.5);
   }
-  /* scroll-edge: content fades where it meets the floating chrome */
-  .chat-scroll [data-radix-scroll-area-viewport] {
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      black 1rem,
-      black calc(100% - 1rem),
-      transparent
-    );
-  }
 }
 
-/* micro-motion: message entrance, specialist-panel materialization, Send/Stop swap.
+/* thin scrollbar for the vendored MessageScroller viewport */
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+/* shortcut: the vendored Viewport's `scroll-fade-b` has no definition here — the shadcn-vue
+   registry item ships without the scroll-fade utilities (React gets them from shadcn/tailwind.css);
+   so the thread has no edge fade. Add the utility only if the design asks for it back. */
+
+/* micro-motion: specialist-panel materialization, Send/Stop swap (message entrance is
+   the animate-in class on each MessageScrollerItem).
    Send/Stop is out-in so the two labels can never overlap mid-transition. */
 .send-stop-enter-active,
 .send-stop-leave-active {
@@ -130,15 +130,10 @@
 .send-stop-leave-to {
   opacity: 0;
 }
-.msg-enter-active,
 .panel-enter-active {
   transition:
     opacity var(--duration-fluid) var(--ease-fluid),
     transform var(--duration-fluid) var(--ease-fluid);
-}
-.msg-enter-from {
-  opacity: 0;
-  transform: translateY(4px);
 }
 .panel-enter-from {
   opacity: 0;
@@ -173,7 +168,6 @@
     transition-duration: 120ms !important;
   }
   /* transform-based entrances become crossfades */
-  .msg-enter-from,
   .panel-enter-from {
     transform: none;
   }
@@ -191,9 +185,6 @@
     background-color: var(--background);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-  }
-  .chat-scroll [data-radix-scroll-area-viewport] {
-    mask-image: none;
   }
 }
 

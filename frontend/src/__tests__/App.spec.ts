@@ -274,6 +274,30 @@ describe('App', () => {
     expect(details.text()).toContain('0 / 8192')
   })
 
+  it('re-anchors the keyed MessageScroller thread when switching sessions', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    const second = store.createSession()
+    await store.updateSession({
+      ...second,
+      messages: [{ id: 'u2', role: 'user', parts: [{ type: 'text', text: 'second' }] }] as never,
+    })
+    store.selectSession(first.id)
+    chatState.messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'first' }] },
+    ]
+
+    const wrapper = mount(App)
+    await nextTick()
+    const messageIds = () =>
+      wrapper.findAll('[data-message-id]').map((item) => item.attributes('data-message-id'))
+    expect(messageIds()).toEqual(['u1'])
+
+    store.selectSession(second.id)
+    await nextTick()
+    expect(messageIds()).toEqual(['u2'])
+  })
+
   it('reflects each session own model in the composer model selector', async () => {
     fetchMock.mockImplementation(async (url: string) =>
       url.endsWith('/api/agents')

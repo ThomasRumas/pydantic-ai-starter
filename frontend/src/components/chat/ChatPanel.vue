@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { DefaultChatTransport, type FileUIPart } from 'ai'
+import { DefaultChatTransport, type FileUIPart, type UIMessage } from 'ai'
 import { Chat } from '@ai-sdk/vue'
-import {
-  computed,
-  nextTick,
-  onMounted,
-  onUnmounted,
-  ref,
-  watch,
-  type ComponentPublicInstance,
-} from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
 import { Alert, AlertDescription } from '../ui/alert'
 import { Badge } from '../ui/badge'
+import { Bubble, BubbleContent } from '../ui/bubble'
 import { Button } from '../ui/button'
 import { CardContent, CardFooter } from '../ui/card'
-import { ScrollArea } from '../ui/scroll-area'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../ui/empty'
+import { Message, MessageContent } from '../ui/message'
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '../ui/message-scroller'
 import { Textarea } from '../ui/textarea'
-import { ArrowUp, Paperclip, Plus, Square, X } from '@lucide/vue'
+import { ArrowUp, MessageCircleDashed, Paperclip, Plus, Square, X } from '@lucide/vue'
 import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
 import ToolResult from './ToolResult.vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
@@ -37,7 +40,6 @@ import {
   completedExchange,
   parseDelegatedSpecialistEvent,
   parseSessionMetrics,
-  shouldStayPinned,
   textParts,
   type DelegatedSpecialistPanel as DelegatedSpecialistPanelState,
   type ToolPart,
@@ -65,7 +67,6 @@ const catalog = ref<ModelCatalog>({ models: [], activeModel: null, maxUploadByte
 const pendingFiles = ref<File[]>([])
 const uploadError = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
-const scrollArea = ref<ComponentPublicInstance | null>(null)
 
 const selectedModel = computed({
   get: () => store.activeSession?.model ?? '',
@@ -264,22 +265,8 @@ const currentRunPromptId = computed(() =>
   specialistPanelList.value.length ? lastUserMessageId() : null,
 )
 
-function chatViewport(): HTMLElement | null {
-  const root = scrollArea.value?.$el
-  if (!(root instanceof HTMLElement)) return null
-  return root.querySelector('[data-radix-scroll-area-viewport]')
-}
-
-function scrollToEnd() {
-  const viewport = chatViewport()
-  if (viewport) viewport.scrollTop = viewport.scrollHeight
-}
-
-function autoScrollToEnd() {
-  const viewport = chatViewport()
-  // measured before the DOM updates, so it reflects where the user last was
-  if (viewport && shouldStayPinned(viewport, 80)) void nextTick(scrollToEnd)
-}
+// One definition for both branches of the thread: parts render identically, only the wrapper differs.
+const [DefineMessageParts, MessageParts] = createReusableTemplate<{ message: UIMessage }>()
 
 watch(
   () => store.activeSessionId,
@@ -302,21 +289,13 @@ watch(
     panelHistory.value = {}
     clearPendingFiles()
     uploadError.value = ''
-    void nextTick(scrollToEnd)
   },
 )
 watch(selectedModel, () => {
   clearPendingFiles()
   uploadError.value = ''
 })
-watch(
-  () => chat.messages,
-  (value) => {
-    store.updateMessages(value)
-    autoScrollToEnd()
-  },
-  { deep: true },
-)
+watch(() => chat.messages, (value) => store.updateMessages(value), { deep: true })
 watch(isBusy, (value) => emit('busy', value), { immediate: true })
 
 watch(status, async (value, previous) => {
@@ -398,102 +377,110 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <CardContent class="flex min-h-0 flex-1 flex-col p-0">
-    <div
-      v-if="messages.length === 0"
-      class="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-5 py-10 text-center sm:px-8"
-    >
-      <p class="text-xs font-medium uppercase tracking-widest text-primary">Ready when you are</p>
-      <h1 class="text-3xl leading-[1.05] font-semibold tracking-tight sm:text-4xl">
-        Ask anything.<br /><em class="text-muted-foreground">Make it useful.</em>
-      </h1>
-      <p class="max-w-md text-sm text-muted-foreground">
-        A focused workspace for exploring ideas, solving problems, and getting things done.
+  <DefineMessageParts v-slot="{ message }">
+    <template v-for="(part, partIndex) in message.parts" :key="`${message.id}-${partIndex}`">
+      <p v-if="part.type === 'text' && message.role === 'user'" class="whitespace-pre-line">
+        {{ part.text }}
       </p>
-    </div>
-    <ScrollArea v-else ref="scrollArea" class="chat-scroll min-h-0 flex-1" aria-label="Conversation"
-      ><TransitionGroup tag="div" name="msg" class="flex flex-col gap-6 p-5 sm:p-8">
-        <div v-for="message in messages" :key="message.id" class="flex flex-col gap-4">
-          <article
-            :data-role="message.role"
-            :class="message.role === 'user' ? 'flex justify-end' : 'flex'"
-          >
-            <div
-              :class="
-                message.role === 'user'
-                  ? 'max-w-[85%] min-w-0 rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3'
-                  : 'min-w-0 flex-1'
-              "
+      <div
+        v-else-if="part.type === 'text' && message.role === 'assistant'"
+        class="markdown"
+        v-html="renderAssistantMarkdown(part.text)"
+      />
+      <img
+        v-else-if="part.type === 'file' && part.mediaType.startsWith('image/')"
+        :src="part.url"
+        :alt="part.filename || 'Attached image'"
+        class="max-h-64 max-w-xs rounded-md"
+      />
+      <audio
+        v-else-if="part.type === 'file' && part.mediaType.startsWith('audio/')"
+        controls
+        :src="part.url"
+        class="w-full max-w-xs"
+      />
+      <video
+        v-else-if="part.type === 'file' && part.mediaType.startsWith('video/')"
+        controls
+        :src="part.url"
+        class="max-h-64 max-w-xs rounded-md"
+      />
+      <Badge v-else-if="part.type === 'file'" variant="outline" class="w-fit gap-1.5 font-normal">
+        <Paperclip class="size-3.5 shrink-0" />{{ part.filename || 'Attachment' }}
+      </Badge>
+      <!-- the SDK mutates parts in place: a fresh copy per render makes the result show up as soon as it arrives -->
+      <ToolResult
+        v-else-if="part.type.startsWith('tool-')"
+        :part="{ ...(part as ToolPart) }"
+        :answer="answerTo(message.id)"
+        :disabled="isBusy"
+        @submit="submitAnswers"
+      />
+    </template>
+  </DefineMessageParts>
+  <CardContent class="flex min-h-0 flex-1 flex-col p-0">
+    <Empty v-if="messages.length === 0">
+      <p class="text-xs font-medium uppercase tracking-widest text-primary">Ready when you are</p>
+      <EmptyHeader>
+        <EmptyMedia variant="icon"><MessageCircleDashed /></EmptyMedia>
+        <EmptyTitle>
+          Ask anything.<br /><em class="text-muted-foreground">Make it useful.</em>
+        </EmptyTitle>
+        <EmptyDescription>
+          A focused workspace for exploring ideas, solving problems, and getting things done.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+    <MessageScrollerProvider v-else :key="store.activeSessionId ?? 'no-session'" auto-scroll>
+      <MessageScroller class="h-auto min-h-0 flex-1">
+        <MessageScrollerViewport aria-label="Conversation">
+          <MessageScrollerContent :aria-busy="isBusy" class="gap-6 p-5 sm:p-8">
+            <MessageScrollerItem
+              v-for="message in messages"
+              :key="message.id"
+              :message-id="message.id"
+              :scroll-anchor="message.role === 'user'"
+              class="animate-in flex flex-col gap-4 fade-in slide-in-from-bottom-1 duration-(--duration-fluid)"
             >
-              <div class="flex flex-col gap-3 text-sm leading-6">
-                <template
-                  v-for="(part, partIndex) in message.parts"
-                  :key="`${message.id}-${partIndex}`"
-                  ><p
-                    v-if="part.type === 'text' && message.role === 'user'"
-                    class="whitespace-pre-line"
-                  >
-                    {{ part.text }}
-                  </p>
-                  <div
-                    v-else-if="part.type === 'text' && message.role === 'assistant'"
-                    class="markdown"
-                    v-html="renderAssistantMarkdown(part.text)" />
-                  <img
-                    v-else-if="part.type === 'file' && part.mediaType.startsWith('image/')"
-                    :src="part.url"
-                    :alt="part.filename || 'Attached image'"
-                    class="max-h-64 max-w-xs rounded-md" />
-                  <audio
-                    v-else-if="part.type === 'file' && part.mediaType.startsWith('audio/')"
-                    controls
-                    :src="part.url"
-                    class="w-full max-w-xs" />
-                  <video
-                    v-else-if="part.type === 'file' && part.mediaType.startsWith('video/')"
-                    controls
-                    :src="part.url"
-                    class="max-h-64 max-w-xs rounded-md" />
-                  <Badge
-                    v-else-if="part.type === 'file'"
-                    variant="outline"
-                    class="w-fit gap-1.5 font-normal"
-                    ><Paperclip class="size-3.5 shrink-0" />{{
-                      part.filename || 'Attachment'
-                    }}</Badge
-                  >
-                  <!-- the SDK mutates parts in place: a fresh copy per render makes the result show up as soon as it arrives -->
-                  <ToolResult
-                    v-else-if="part.type.startsWith('tool-')"
-                    :part="{ ...(part as ToolPart) }"
-                    :answer="answerTo(message.id)"
-                    :disabled="isBusy"
-                    @submit="submitAnswers"
-                /></template>
-              </div>
+              <Message v-if="message.role === 'user'" align="end" :data-role="message.role">
+                <MessageContent>
+                  <Bubble align="end" variant="muted">
+                    <BubbleContent class="flex flex-col gap-3 text-sm leading-6">
+                      <MessageParts :message="message" />
+                    </BubbleContent>
+                  </Bubble>
+                </MessageContent>
+              </Message>
+              <Message v-else :data-role="message.role">
+                <MessageContent class="gap-3 text-sm leading-6">
+                  <MessageParts :message="message" />
+                </MessageContent>
+              </Message>
+              <DelegatedSpecialistAside
+                v-if="panelsFor(message.id).length"
+                :panels="panelsFor(message.id)"
+              />
+              <DelegatedSpecialistAside
+                v-else-if="message.id === currentRunPromptId"
+                :panels="specialistPanelList"
+              />
+            </MessageScrollerItem>
+            <div
+              v-if="isBusy"
+              class="flex items-center gap-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              Signal is thinking<span class="flex gap-1" aria-hidden="true"
+                ><span class="thinking-dot size-1.5 rounded-full bg-current" /><span
+                  class="thinking-dot size-1.5 rounded-full bg-current" /><span
+                  class="thinking-dot size-1.5 rounded-full bg-current"
+              /></span>
             </div>
-          </article>
-          <DelegatedSpecialistAside
-            v-if="panelsFor(message.id).length"
-            :panels="panelsFor(message.id)"
-          />
-          <DelegatedSpecialistAside
-            v-else-if="message.id === currentRunPromptId"
-            :panels="specialistPanelList"
-          />
-        </div>
-        <div
-          v-if="isBusy"
-          class="flex items-center gap-2 text-sm text-muted-foreground"
-          role="status"
-        >
-          Signal is thinking<span class="flex gap-1" aria-hidden="true"
-            ><span class="thinking-dot size-1.5 rounded-full bg-current" /><span
-              class="thinking-dot size-1.5 rounded-full bg-current" /><span
-              class="thinking-dot size-1.5 rounded-full bg-current"
-          /></span>
-        </div> </TransitionGroup
-    ></ScrollArea>
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton />
+      </MessageScroller>
+    </MessageScrollerProvider>
     <Alert v-if="error" variant="destructive" class="mx-5 mb-5 w-auto sm:mx-8"
       ><AlertDescription class="flex min-w-0 flex-wrap items-center justify-between gap-3"
         ><span class="min-w-0 flex-1 break-words">{{ chatErrorMessage(error) }}</span
