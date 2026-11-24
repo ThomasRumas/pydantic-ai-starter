@@ -32,7 +32,25 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '../ui/message-scroller'
-import { ArrowUp, MessageCircleDashed, Paperclip, Plus, Square, X } from '@lucide/vue'
+import {
+  ArrowUp,
+  CircleCheck,
+  LoaderCircle,
+  MessageCircleDashed,
+  Paperclip,
+  Plus,
+  Square,
+  X,
+} from '@lucide/vue'
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '../ui/trace'
 import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
 import ToolResult from './ToolResult.vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
@@ -74,6 +92,8 @@ const sessionMetrics = ref<SessionMetrics>({
 const contextOpen = ref(false)
 const specialistPanels = ref<Record<string, DelegatedSpecialistPanelState>>({})
 const specialistPanelList = computed(() => Object.values(specialistPanels.value))
+// Open state of each reasoning row, set once the person toggles it; unset rows follow streaming.
+const reasoningOpen = ref<Record<string, boolean | undefined>>({})
 // Completed runs stay pinned to the user message that started them, for the current chat only.
 const panelHistory = ref<Record<string, DelegatedSpecialistPanelState[]>>({})
 const catalog = ref<ModelCatalog>({ models: [], activeModel: null, maxUploadBytes: null })
@@ -254,6 +274,11 @@ const messages = computed({
 const status = computed(() => chat.status)
 const error = computed(() => chat.error)
 const isBusy = computed(() => status.value === 'submitted' || status.value === 'streaming')
+// The Thinking trace row replaces the generic busy line while it is on screen.
+const thinkingRowVisible = computed(() => {
+  const last = chat.messages[chat.messages.length - 1]
+  return isBusy.value && (last?.parts ?? []).some((part) => part.type === 'reasoning' && part.state === 'streaming')
+})
 
 function lastUserMessageId(): string | null {
   for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
@@ -300,6 +325,7 @@ watch(
     contextOpen.value = false
     specialistPanels.value = {}
     panelHistory.value = {}
+    reasoningOpen.value = {}
     clearPendingFiles()
     uploadError.value = ''
   },
@@ -425,6 +451,27 @@ onUnmounted(() => {
       <Badge v-else-if="part.type === 'file'" variant="outline" class="w-fit gap-1.5 font-normal">
         <Paperclip class="size-3.5 shrink-0" />{{ part.filename || 'Attachment' }}
       </Badge>
+      <Trace
+        v-else-if="part.type === 'reasoning' && message.role === 'assistant'"
+        data-testid="reasoning-row"
+        class="w-full"
+      >
+        <TraceCollapsible
+          :open="reasoningOpen[`${message.id}-${partIndex}`] ?? part.state === 'streaming'"
+          @update:open="reasoningOpen[`${message.id}-${partIndex}`] = $event"
+        >
+          <TraceCollapsibleTrigger>
+            <TraceLine :status="part.state === 'streaming' ? 'running' : undefined">
+              <TraceIcon>
+                <LoaderCircle v-if="part.state === 'streaming'" class="animate-spin" />
+                <CircleCheck v-else />
+              </TraceIcon>
+              <TraceTitle>{{ part.state === 'streaming' ? 'Thinking' : 'Thought' }}</TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent class="whitespace-pre-wrap">{{ part.text }}</TraceCollapsibleContent>
+        </TraceCollapsible>
+      </Trace>
       <!-- the SDK mutates parts in place: a fresh copy per render makes the result show up as soon as it arrives -->
       <ToolResult
         v-else-if="part.type.startsWith('tool-')"
@@ -483,7 +530,7 @@ onUnmounted(() => {
               />
             </MessageScrollerItem>
             <div
-              v-if="isBusy"
+              v-if="isBusy && !thinkingRowVisible"
               class="flex items-center gap-2 text-sm text-muted-foreground"
               role="status"
             >

@@ -6,12 +6,15 @@ import {
   chatErrorMessage,
   closeDelegatedSpecialists,
   completedExchange,
+  formatToolOutput,
   parseDelegatedSpecialistEvent,
   parseSessionMetrics,
   shouldStayPinned,
   specialistLabel,
   textParts,
   toolLabel,
+  toolTitle,
+  type ToolPart,
 } from './ChatPanel.utils'
 
 const message = (id: string, role: UIMessage['role'], parts: UIMessage['parts']): UIMessage => ({
@@ -368,5 +371,50 @@ describe('ChatPanel utilities', () => {
       'search: failed — no',
     )
     expect(toolLabel({ type: 'custom-tool' })).toBe('custom-tool: tool activity')
+  })
+
+  it('titles trace rows per state with the label name (hypothesis via fast-check)', () => {
+    const prefixes: Record<string, string> = {
+      'partial-streaming': 'Running',
+      'input-streaming': 'Running',
+      'input-available': 'Running',
+      'approval-responded': 'Running',
+      'output-available': 'Ran',
+      'output-error': 'Failed to run',
+      'output-denied': 'Denied',
+    }
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...Object.keys(prefixes)),
+        fc.string({ maxLength: 40 }),
+        fc.option(fc.string({ minLength: 1, maxLength: 40 }), { nil: undefined }),
+        (state, nameTail, toolName) => {
+          const part = { type: `tool-${nameTail}`, state, toolName } as ToolPart
+          const name = toolName ?? nameTail
+          expect(toolTitle(part)).toBe(`${prefixes[state]} ${name}`)
+        },
+      ),
+    )
+    expect(toolTitle({ type: 'custom-tool' })).toBe('Tool activity custom-tool')
+    expect(toolTitle({ type: 'tool-x', state: 'approval-requested' })).toBe('Tool activity x')
+  })
+
+  it('formats tool output for code blocks (hypothesis via fast-check)', () => {
+    fc.assert(
+      fc.property(fc.string(), (value) => {
+        expect(formatToolOutput(value)).toBe(value)
+      }),
+    )
+    fc.assert(
+      fc.property(
+        fc.dictionary(fc.string({ maxLength: 20 }), fc.oneof(fc.string(), fc.integer(), fc.boolean())),
+        (value) => {
+          expect(JSON.parse(formatToolOutput(value))).toEqual(value)
+        },
+      ),
+    )
+    expect(formatToolOutput(undefined)).toBe('')
+    expect(formatToolOutput(null)).toBe('')
+    expect(formatToolOutput({ hits: 2 })).toBe('{\n  "hits": 2\n}')
   })
 })

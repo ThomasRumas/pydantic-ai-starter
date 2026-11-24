@@ -554,9 +554,9 @@ describe('App', () => {
       },
     ]
     const wrapper = mount(App)
-    expect(wrapper.text()).toContain('hello_world: receiving input')
-    expect(wrapper.text()).toContain('hello_world: result available')
-    expect(wrapper.text()).toContain('web_fetch: failed — Unavailable')
+    expect(wrapper.text()).toContain('Running hello_world')
+    expect(wrapper.text()).toContain('Ran hello_world')
+    expect(wrapper.text()).toContain('Failed to run web_fetch')
     expect(wrapper.text()).toContain('Here is the result.')
     expect(wrapper.get('[aria-label="Send message"]')).toBeTruthy()
   })
@@ -570,7 +570,7 @@ describe('App', () => {
       },
     ]
     const wrapper = mount(App)
-    expect(wrapper.text()).toContain('unknown_tool: tool activity')
+    expect(wrapper.text()).toContain('Tool activity unknown_tool')
   })
 
   it('shows stop and loading state while streaming', async () => {

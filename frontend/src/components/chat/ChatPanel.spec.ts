@@ -721,9 +721,124 @@ describe('ChatPanel', () => {
     status.value = 'streaming'
     const wrapper = mount(ChatPanel)
     await nextTick()
-    expect(wrapper.text()).toContain('x: failed — no')
+    expect(wrapper.text()).toContain('Failed to run x')
     await wrapper.get('[aria-label="Stop generating"]').trigger('click')
     expect(stop).toHaveBeenCalled()
+  })
+
+  it('renders streaming reasoning as an open Thinking row and hides the busy line', async () => {
+    status.value = 'streaming'
+    messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'q' }] },
+      { id: 'a1', role: 'assistant', parts: [{ type: 'reasoning', text: 'because', state: 'streaming' }] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="reasoning-row"]').exists()).toBe(true),
+    )
+    const trigger = wrapper.get('[data-testid="reasoning-row"] [data-slot="trace-collapsible-trigger"]')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.text()).toContain('Thinking')
+    expect(wrapper.text()).not.toContain('Signal is thinking')
+  })
+
+  it('keeps a reasoning row collapsed when the person closes it mid-stream, through the done transition', async () => {
+    status.value = 'streaming'
+    messages.value = [
+      { id: 'a1', role: 'assistant', parts: [{ type: 'reasoning', text: 'because', state: 'streaming' }] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="reasoning-row"]').exists()).toBe(true),
+    )
+    const selector = '[data-testid="reasoning-row"] [data-slot="trace-collapsible-trigger"]'
+    await wrapper.get(selector).trigger('click')
+    await nextTick()
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('false')
+    const first = messages.value[0] as { id: string; role: string; parts: unknown[] }
+    messages.value[0] = { ...first, parts: [{ type: 'reasoning', text: 'because', state: 'done' }] }
+    status.value = 'ready'
+    await nextTick()
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('false')
+    expect(wrapper.text()).toContain('Thought')
+  })
+
+  it('collapses finished or stateless reasoning to a Thought row', async () => {
+    messages.value = [
+      { id: 'a1', role: 'assistant', parts: [{ type: 'reasoning', text: 'because' }] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="reasoning-row"]').exists()).toBe(true),
+    )
+    expect(wrapper.text()).toContain('Thought')
+    expect(
+      wrapper.get('[data-testid="reasoning-row"] [data-slot="trace-collapsible-trigger"]').attributes(
+        'aria-expanded',
+      ),
+    ).toBe('false')
+    await wrapper
+      .get('[data-testid="reasoning-row"] [data-slot="trace-collapsible-trigger"]')
+      .trigger('click')
+    expect(wrapper.text()).toContain('because')
+  })
+
+  it('keeps a reasoning toggle through streamed appends without remounting the row', async () => {
+    messages.value = [
+      { id: 'a1', role: 'assistant', parts: [{ type: 'reasoning', text: 'because', state: 'done' }] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="reasoning-row"]').exists()).toBe(true),
+    )
+    const selector = '[data-testid="reasoning-row"] [data-slot="trace-collapsible-trigger"]'
+    await wrapper.get(selector).trigger('click')
+    await nextTick()
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('true')
+    const before = wrapper.get(selector).element
+    const first = messages.value[0] as { id: string; role: string; parts: unknown[] }
+    messages.value[0] = { ...first, parts: [...first.parts, { type: 'text', text: 'streamed' }] }
+    status.value = 'streaming'
+    await nextTick()
+    expect(wrapper.get(selector).element).toBe(before)
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('true')
+    expect(wrapper.text()).toContain('streamed')
+  })
+
+  it('keeps the Signal is thinking line while busy without a streaming reasoning row', async () => {
+    status.value = 'streaming'
+    messages.value = [
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'a' }] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Signal is thinking'))
+  })
+
+  it('clears reasoning toggles when the session switches', async () => {
+    const store = useSessionStore()
+    const first = store.createSession()
+    store.updateMessages([
+      { id: 'a1', role: 'assistant', parts: [{ type: 'reasoning', text: 'because', state: 'done' }] },
+    ] as unknown as UIMessage[])
+    messages.value = store.activeSession?.messages ?? []
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="reasoning-row"]').exists()).toBe(true),
+    )
+    const selector = '[data-testid="reasoning-row"] [data-slot="trace-collapsible-trigger"]'
+    await wrapper.get(selector).trigger('click')
+    await nextTick()
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('true')
+
+    const second = store.createSession()
+    store.selectSession(first.id)
+    await nextTick()
+    store.selectSession(second.id)
+    await nextTick()
+    store.selectSession(first.id)
+    await nextTick()
+
+    expect(wrapper.get(selector).attributes('aria-expanded')).toBe('false')
   })
 
   it('does not persist a stopped exchange if status later becomes ready', async () => {

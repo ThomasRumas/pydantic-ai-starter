@@ -359,6 +359,28 @@ export function toolLabel(part: ToolPart): string {
   return `${name}: ${toolStateLabels[part.state ?? ''] ?? 'tool activity'}`
 }
 
+// Sentence titles for the chat thread's Trace rows, per the AI Elements Tool state table.
+const toolTitlePrefixes: Record<string, string> = {
+  'partial-streaming': 'Running',
+  'input-streaming': 'Running',
+  'input-available': 'Running',
+  'approval-responded': 'Running',
+  'output-available': 'Ran',
+  'output-error': 'Failed to run',
+  'output-denied': 'Denied',
+}
+
+export function toolTitle(part: ToolPart): string {
+  const name = part.toolName ?? part.type.replace(/^tool-/, '')
+  return `${toolTitlePrefixes[part.state ?? ''] ?? 'Tool activity'} ${name}`
+}
+
+export function formatToolOutput(output: unknown): string {
+  if (typeof output === 'string') return output
+  if (output === undefined || output === null) return ''
+  return JSON.stringify(output, null, 2) ?? String(output)
+}
+
 const specialistLabels = {
   web_research: 'Web research',
   shopping: 'Shopping',

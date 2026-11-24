@@ -61,7 +61,7 @@ describe('ToolResult', () => {
     expect(wrapper.emitted('submit')).toEqual([['1. Hand?: Left']])
   })
 
-  it('shows progress while a specialist is still working, and a fallback for a malformed result', () => {
+  it('shows progress while a specialist is still working, and a fallback for a malformed result', async () => {
     const working = mount(ToolResult, {
       props: { part: { type: 'tool-shopping', state: 'input-available' } },
     })
@@ -71,6 +71,9 @@ describe('ToolResult', () => {
       props: { part: { type: 'tool-shopping', state: 'output-available', output: { nope: 1 } } },
     })
     expect(malformed.find('[data-testid="shopping-results"]').exists()).toBe(false)
+    // the fallback trace row still surfaces the raw payload the parser rejected
+    await malformed.get('[data-slot="trace-collapsible-trigger"]').trigger('click')
+    expect(malformed.text()).toContain('"nope": 1')
   })
 
   it('renders a web research answer with its sources', () => {
@@ -138,6 +141,62 @@ describe('ToolResult travel proposal', () => {
     })
     expect(wrapper.find('[data-testid="travel-answer"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('travel')
+  })
+})
+
+describe('ToolResult trace fallback', () => {
+  it('renders a running line while the tool call has no output yet', () => {
+    const wrapper = mount(ToolResult, {
+      props: { part: { type: 'tool-orchestrator_search', state: 'input-available' } },
+    })
+    const line = wrapper.get('[data-testid="tool-trace"] [data-slot="trace-line"]')
+    expect(line.attributes('data-status')).toBe('running')
+    expect(wrapper.text()).toContain('Running orchestrator_search')
+    expect(wrapper.find('[data-slot="trace-collapsible"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="code-block-content"]').exists()).toBe(false)
+  })
+
+  it('collapses the finished output in a scrollable code block', async () => {
+    const wrapper = mount(ToolResult, {
+      props: {
+        part: { type: 'tool-orchestrator_search', state: 'output-available', output: { hits: [1, 2] } },
+      },
+    })
+    expect(wrapper.text()).toContain('Ran orchestrator_search')
+    const trigger = wrapper.get('[data-slot="trace-collapsible-trigger"]')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    await trigger.trigger('click')
+    const code = wrapper.get('[data-testid="tool-trace"] [data-slot="code-block-content"]')
+    expect(code.text()).toContain(JSON.stringify({ hits: [1, 2] }, null, 2))
+    expect(code.classes()).toContain('max-h-64')
+  })
+
+  it('marks the failed line with error status and shows errorText in the code block', async () => {
+    const wrapper = mount(ToolResult, {
+      props: { part: { type: 'tool-web_fetch', state: 'output-error', errorText: 'timed out' } },
+    })
+    expect(wrapper.text()).toContain('Failed to run web_fetch')
+    wrapper.get('[data-testid="tool-trace"] [data-status="error"]')
+    await wrapper.get('[data-slot="trace-collapsible-trigger"]').trigger('click')
+    expect(wrapper.get('[data-testid="tool-trace"] [data-slot="code-block-content"]').text()).toBe(
+      'timed out',
+    )
+  })
+
+  it('renders an empty code block when a failure carries no error text', async () => {
+    const wrapper = mount(ToolResult, { props: { part: { type: 'tool-x', state: 'output-error' } } })
+    expect(wrapper.text()).toContain('Failed to run x')
+    await wrapper.get('[data-slot="trace-collapsible-trigger"]').trigger('click')
+    expect(wrapper.get('[data-testid="tool-trace"] [data-slot="code-block-content"]').text()).toBe('')
+  })
+
+  it('renders unknown states as a plain titled line, never a blank row', () => {
+    const wrapper = mount(ToolResult, {
+      props: { part: { type: 'tool-x', state: 'output-denied' } },
+    })
+    expect(wrapper.text()).toContain('Denied x')
+    const line = wrapper.get('[data-testid="tool-trace"] [data-slot="trace-line"]')
+    expect(line.attributes('data-status')).toBeUndefined()
   })
 })
 

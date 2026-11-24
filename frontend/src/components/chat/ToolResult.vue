@@ -6,9 +6,19 @@ import {
   TRAVEL_TOOL,
   WEB_RESEARCH_TOOL,
 } from '../../services/chat-history/chat-history'
-import { Badge } from '../ui/badge'
+import { Wrench } from '@lucide/vue'
+import { CodeBlock, CodeBlockContent } from '../ui/code-block'
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '../ui/trace'
 import AskUserForm from './AskUserForm.vue'
-import { toolLabel, type ToolPart } from './ChatPanel.utils'
+import { formatToolOutput, toolTitle, type ToolPart } from './ChatPanel.utils'
 import { parseAskUser, parseShopping, parseTravel, parseWebResearch } from './dto/tool-results.dto'
 import ResearchAnswer from './ResearchAnswer.vue'
 import ShoppingResults from './ShoppingResults.vue'
@@ -43,6 +53,17 @@ const view = computed(() => {
   }
   return null
 })
+const running = computed(() =>
+  ['partial-streaming', 'input-streaming', 'input-available'].includes(props.part.state ?? ''),
+)
+const finished = computed(
+  () => props.part.state === 'output-available' || props.part.state === 'output-error',
+)
+const traceContent = computed(() =>
+  props.part.state === 'output-error'
+    ? (props.part.errorText ?? '')
+    : formatToolOutput(props.part.output),
+)
 </script>
 
 <template>
@@ -56,7 +77,23 @@ const view = computed(() => {
   <ShoppingResults v-else-if="view?.kind === 'shopping'" :result="view.result" />
   <ResearchAnswer v-else-if="view?.kind === 'research'" :result="view.result" />
   <TravelAnswer v-else-if="view?.kind === 'travel'" :result="view.result" />
-  <Badge v-else variant="outline" class="w-fit font-normal" :data-state="part.state">{{
-    toolLabel(part)
-  }}</Badge>
+  <Trace v-else data-testid="tool-trace" class="w-full">
+    <TraceCollapsible v-if="finished">
+      <TraceCollapsibleTrigger>
+        <TraceLine :status="part.state === 'output-error' ? 'error' : undefined">
+          <TraceIcon><Wrench /></TraceIcon>
+          <TraceTitle>{{ toolTitle(part) }}</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <CodeBlock size="sm">
+          <CodeBlockContent wrap class="max-h-64">{{ traceContent }}</CodeBlockContent>
+        </CodeBlock>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+    <TraceLine v-else :status="running ? 'running' : undefined">
+      <TraceIcon><Wrench /></TraceIcon>
+      <TraceTitle>{{ toolTitle(part) }}</TraceTitle>
+    </TraceLine>
+  </Trace>
 </template>
