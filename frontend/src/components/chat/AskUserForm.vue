@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button } from '../ui/button'
-import { Card } from '../ui/card'
+import { FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../ui/field'
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
-import { Separator } from '../ui/separator'
 import { formatAnswers, selectedAnswers, type AskUserForm } from './dto/tool-results.dto'
 
 const props = defineProps<{
@@ -30,39 +29,44 @@ function submit() {
   <section class="flex flex-col gap-3" data-testid="ask-user-form" :aria-label="form.title">
     <h2 class="text-lg font-semibold">{{ form.title }}</h2>
     <p v-if="form.intro" class="text-muted-foreground">{{ form.intro }}</p>
-    <Card class="gap-0 rounded-xl p-5">
-      <form class="flex flex-col gap-5" @submit.prevent="submit">
-        <template v-for="(question, index) in form.questions" :key="index">
-          <Separator v-if="index > 0" />
-          <fieldset class="flex flex-col gap-3" :disabled="locked">
-            <legend class="mb-3 font-semibold">{{ index + 1 }}. {{ question.question }}</legend>
-            <RadioGroup
-              :model-value="answers[index] ?? undefined"
-              :disabled="locked"
-              :aria-label="question.question"
-              @update:model-value="(value) => (picked[index] = String(value))"
-            >
-              <label
-                v-for="option in question.options"
-                :key="option"
-                class="flex cursor-pointer items-center gap-3"
-                :class="locked ? 'cursor-default' : ''"
-              >
-                <RadioGroupItem :value="option" />
-                <span>{{ option }}</span>
-              </label>
-            </RadioGroup>
-          </fieldset>
-        </template>
-        <Button
-          v-if="answer === undefined"
-          type="submit"
-          class="w-full rounded-full bg-foreground text-background hover:bg-foreground/90"
-          :disabled="locked || !complete"
+    <form class="flex flex-col gap-5" @submit.prevent="submit">
+      <FieldGroup>
+        <!-- min-w-0 on the fieldset and on the option text: a long unbreakable option inflates
+             their automatic min-width and would push the whole form out of the message card -->
+        <FieldSet
+          v-for="(question, index) in form.questions"
+          :key="index"
+          class="min-w-0"
+          :disabled="locked"
         >
-          {{ form.submit_label || 'Submit' }}
-        </Button>
-      </form>
-    </Card>
+          <FieldLegend class="font-semibold">{{ index + 1 }}. {{ question.question }}</FieldLegend>
+          <RadioGroup
+            :model-value="answers[index] ?? undefined"
+            :disabled="locked"
+            :aria-label="question.question"
+            class="flex flex-col items-start"
+            @update:model-value="(value) => (picked[index] = String(value))"
+          >
+            <FieldLabel
+              v-for="option in question.options"
+              :key="option"
+              class="w-full cursor-pointer rounded-md border border-input p-3 font-normal"
+              :class="locked ? 'cursor-default' : ''"
+            >
+              <RadioGroupItem :value="option" />
+              <span class="min-w-0 break-words">{{ option }}</span>
+            </FieldLabel>
+          </RadioGroup>
+        </FieldSet>
+      </FieldGroup>
+      <Button
+        v-if="answer === undefined"
+        type="submit"
+        class="w-full rounded-full bg-foreground text-background hover:bg-foreground/90"
+        :disabled="locked || !complete"
+      >
+        {{ form.submit_label || 'Submit' }}
+      </Button>
+    </form>
   </section>
 </template>
