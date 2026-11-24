@@ -235,9 +235,16 @@ describe('ChatPanel', () => {
     await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
 
     expect(uploadInput(wrapper).disabled).toBe(true)
+    const attachButton = wrapper.get('button[aria-label="Attach files"]').element as HTMLButtonElement
+    expect(attachButton.disabled).toBe(true)
+    // a type-less button in the composer <form> would default to submit and send the draft
+    expect(attachButton.getAttribute('type')).toBe('button')
     await wrapper.get('#chat-model').setValue('model-b')
     await nextTick()
     expect(uploadInput(wrapper).disabled).toBe(true)
+    expect(
+      (wrapper.get('button[aria-label="Attach files"]').element as HTMLButtonElement).disabled,
+    ).toBe(true)
   })
 
   it('enables uploads with a per-kind accept when the selected model advertises audio input', async () => {
@@ -253,6 +260,46 @@ describe('ChatPanel', () => {
 
     expect(uploadInput(wrapper).disabled).toBe(false)
     expect(uploadInput(wrapper).getAttribute('accept')).toBe('audio/*')
+  })
+
+  it('renders picked files as Attachment chips with image previews and a working remove action', async () => {
+    mediaCatalog([{ id: 'vision-model', input_modalities: ['text', 'image'] }], {
+      active_model: 'vision-model',
+    })
+    const createObjectURL = vi.fn<() => string>(() => 'blob:preview')
+    const revokeObjectURL = vi.fn<() => void>()
+    const original = {
+      create: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'),
+      revoke: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL'),
+    }
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true })
+    try {
+      const store = useSessionStore()
+      store.createSession()
+      const wrapper = mount(ChatPanel)
+      await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
+
+      await pickFiles(wrapper, new File(['abc'], 'diagram.png', { type: 'image/png' }))
+
+      const chip = wrapper.get('[data-slot="attachment"]')
+      expect(chip.get('[data-slot="attachment-media"] img').attributes('src')).toBe('blob:preview')
+      expect(chip.text()).toContain('diagram.png')
+      const remove = chip.get('button[aria-label="Remove diagram.png"]')
+      // same reason: remove must not act as the form's implicit submit button
+      expect(remove.attributes('type')).toBe('button')
+      await remove.trigger('click')
+      expect(wrapper.find('[data-slot="attachment"]').exists()).toBe(false)
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+    } finally {
+      for (const [name, descriptor] of [
+        ['createObjectURL', original.create],
+        ['revokeObjectURL', original.revoke],
+      ] as const) {
+        if (descriptor) Object.defineProperty(URL, name, descriptor)
+        else delete (URL as unknown as Record<string, unknown>)[name]
+      }
+    }
   })
 
   it('gates server-default uploads on the active model entry and disables text-only selections', async () => {
@@ -1221,7 +1268,10 @@ describe('ChatPanel', () => {
       {
         id: 'a1',
         role: 'assistant',
-        parts: [{ type: 'tool-x', state: 'output-available' }, { type: 'text', text: 'Hi there' }],
+        parts: [
+          { type: 'tool-x', state: 'output-available' },
+          { type: 'text', text: 'Hi there' },
+        ],
       },
     ]
     const wrapper = mount(ChatPanel)
@@ -1295,9 +1345,7 @@ describe('ChatPanel', () => {
     const remounted = mount(ChatPanel)
     await vi.waitFor(() =>
       expect(
-        remounted
-          .findAll('[data-message-id]')
-          .map((item) => item.attributes('data-message-id')),
+        remounted.findAll('[data-message-id]').map((item) => item.attributes('data-message-id')),
       ).toEqual(['u2']),
     )
   })

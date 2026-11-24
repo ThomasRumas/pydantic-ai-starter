@@ -4,11 +4,25 @@ import { Chat } from '@ai-sdk/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { Alert, AlertDescription } from '../ui/alert'
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '../ui/attachment'
 import { Badge } from '../ui/badge'
 import { Bubble, BubbleContent } from '../ui/bubble'
 import { Button } from '../ui/button'
 import { CardContent, CardFooter } from '../ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../ui/empty'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from '../ui/input-group'
 import { Message, MessageContent } from '../ui/message'
 import {
   MessageScroller,
@@ -18,7 +32,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '../ui/message-scroller'
-import { Textarea } from '../ui/textarea'
 import { ArrowUp, MessageCircleDashed, Paperclip, Plus, Square, X } from '@lucide/vue'
 import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
 import ToolResult from './ToolResult.vue'
@@ -295,7 +308,11 @@ watch(selectedModel, () => {
   clearPendingFiles()
   uploadError.value = ''
 })
-watch(() => chat.messages, (value) => store.updateMessages(value), { deep: true })
+watch(
+  () => chat.messages,
+  (value) => store.updateMessages(value),
+  { deep: true },
+)
 watch(isBusy, (value) => emit('busy', value), { immediate: true })
 
 watch(status, async (value, previous) => {
@@ -493,61 +510,65 @@ onUnmounted(() => {
   <CardFooter class="block border-t border-white/5 p-4 sm:p-6"
     ><form class="flex flex-col gap-2" @submit.prevent="submitMessage">
       <label class="sr-only" for="chat-input">Message Signal</label>
-      <div class="flex flex-col gap-2 rounded-2xl border border-input bg-[var(--card-sunken)] p-2">
-        <div v-if="pendingFiles.length" class="flex flex-wrap gap-2 px-1 pt-1">
-          <div v-for="file in pendingFiles" :key="file.name" class="relative w-fit">
-            <img
-              v-if="previewUrls[file.name]"
-              :src="previewUrls[file.name]"
-              :alt="file.name"
-              class="size-20 rounded-lg object-cover"
-            />
-            <Badge v-else variant="secondary" class="max-w-56 font-normal">{{ file.name }}</Badge>
-            <button
-              type="button"
-              :aria-label="`Remove ${file.name}`"
-              class="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-muted text-muted-foreground shadow transition-transform duration-100 hover:text-foreground active:scale-90"
-              @click="removePendingFile(file)"
-            >
-              <X class="size-3" />
-            </button>
-          </div>
-        </div>
-        <div class="flex items-end gap-1">
-          <input
-            id="chat-attachments"
-            ref="fileInput"
-            type="file"
-            multiple
+      <input
+        id="chat-attachments"
+        ref="fileInput"
+        type="file"
+        multiple
+        aria-label="Attach files"
+        :accept="uploadAccept"
+        :disabled="!uploadsAvailable || isBusy"
+        :title="uploadsAvailable ? 'Attach files' : 'The selected model accepts text only'"
+        class="sr-only"
+        @change="onFilesPicked"
+      />
+      <InputGroup>
+        <InputGroupAddon v-if="pendingFiles.length" align="block-start" class="flex-wrap">
+          <Attachment v-for="file in pendingFiles" :key="file.name" size="sm">
+            <AttachmentMedia :variant="previewUrls[file.name] ? 'image' : 'icon'">
+              <img v-if="previewUrls[file.name]" :src="previewUrls[file.name]" :alt="file.name" />
+              <Paperclip v-else />
+            </AttachmentMedia>
+            <AttachmentContent>
+              <AttachmentTitle>{{ file.name }}</AttachmentTitle>
+            </AttachmentContent>
+            <AttachmentActions>
+              <AttachmentAction
+                type="button"
+                :aria-label="`Remove ${file.name}`"
+                @click="removePendingFile(file)"
+                ><X
+              /></AttachmentAction>
+            </AttachmentActions>
+          </Attachment>
+        </InputGroupAddon>
+        <InputGroupTextarea
+          id="chat-input"
+          v-model="input"
+          rows="1"
+          class="max-h-40 min-h-9 py-2"
+          placeholder="Message Signal..."
+          @keydown.enter.exact.prevent="submitMessage"
+        />
+        <InputGroupAddon align="block-end">
+          <InputGroupButton
+            size="icon-sm"
+            variant="outline"
+            class="rounded-full"
+            type="button"
             aria-label="Attach files"
-            :accept="uploadAccept"
             :disabled="!uploadsAvailable || isBusy"
             :title="uploadsAvailable ? 'Attach files' : 'The selected model accepts text only'"
-            class="sr-only"
-            @change="onFilesPicked"
-          />
-          <label
-            for="chat-attachments"
-            class="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-[color,background-color,transform] duration-100 hover:bg-accent hover:text-accent-foreground active:scale-[0.94]"
-            :class="uploadsAvailable ? '' : 'pointer-events-none opacity-50'"
-            :aria-disabled="!uploadsAvailable"
-            tabindex="-1"
-            ><Plus class="size-5" /><span class="sr-only">Attach files</span></label
-          >
-          <Textarea
-            id="chat-input"
-            v-model="input"
-            rows="1"
-            class="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent shadow-none dark:bg-transparent focus-visible:ring-0"
-            placeholder="Message Signal..."
-            @keydown.enter.exact.prevent="submitMessage"
-          />
+            @click="fileInput?.click()"
+            ><Plus
+          /></InputGroupButton>
           <label class="sr-only" for="chat-model">Model</label>
           <select
             id="chat-model"
             v-model="selectedModel"
             :disabled="isBusy"
-            class="h-8 max-w-36 min-w-0 shrink-0 rounded-md border border-input bg-input/30 px-2 text-xs shadow-xs outline-none transition-[color,box-shadow,transform] duration-100 active:scale-[0.97] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            class="ml-auto h-8 max-w-36 min-w-0 shrink-0 rounded-md border border-input bg-input/30 px-2 text-xs shadow-xs outline-none transition-[color,box-shadow,transform] duration-100 active:scale-[0.97] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            @click.stop
           >
             <option value="">Server default</option>
             <option v-for="entry in catalog.models" :key="entry.id" :value="entry.id">
@@ -617,33 +638,31 @@ onUnmounted(() => {
               </div>
             </div>
           </span>
-          <div class="grid size-9 shrink-0">
-            <Transition name="send-stop" mode="out-in">
-              <Button
-                v-if="isBusy"
-                key="stop"
-                variant="destructive"
-                size="icon"
-                type="button"
-                aria-label="Stop generating"
-                class="size-9 rounded-xl"
-                @click="stopGenerating"
-                ><Square class="size-3.5 fill-current"
-              /></Button>
-              <Button
-                v-else
-                key="send"
-                size="icon"
-                type="submit"
-                aria-label="Send message"
-                :disabled="!input.trim()"
-                class="size-9 rounded-full"
-                ><ArrowUp
-              /></Button>
-            </Transition>
-          </div>
-        </div>
-      </div>
+          <Transition name="send-stop" mode="out-in">
+            <InputGroupButton
+              v-if="isBusy"
+              key="stop"
+              size="icon-sm"
+              variant="destructive"
+              type="button"
+              aria-label="Stop generating"
+              class="rounded-xl"
+              @click="stopGenerating"
+              ><Square class="size-3.5 fill-current"
+            /></InputGroupButton>
+            <InputGroupButton
+              v-else
+              key="send"
+              size="icon-sm"
+              type="submit"
+              aria-label="Send message"
+              :disabled="!input.trim()"
+              class="rounded-full"
+              ><ArrowUp
+            /></InputGroupButton>
+          </Transition>
+        </InputGroupAddon>
+      </InputGroup>
       <p v-if="uploadError" role="alert" class="px-1 text-xs text-destructive">{{ uploadError }}</p>
     </form>
     <p class="mt-3 text-center text-xs text-muted-foreground">
