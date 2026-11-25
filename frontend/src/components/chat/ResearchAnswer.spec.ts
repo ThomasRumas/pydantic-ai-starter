@@ -67,4 +67,22 @@ describe('ResearchAnswer', () => {
     expect(wrapper.text()).toContain('The web search returned no results.')
     expect(wrapper.find('a').exists()).toBe(false)
   })
+
+  it('names the engines that did not answer when there are no results', () => {
+    const wrapper = mount(ResearchAnswer, {
+      props: {
+        result: {
+          ...okResult,
+          status: 'no_results',
+          answer: '',
+          sources: [],
+          detail: 'Search engines did not answer: duckduckgo (CAPTCHA).',
+        },
+      },
+    })
+
+    expect(wrapper.text()).toContain(
+      'The web search returned no results: Search engines did not answer: duckduckgo (CAPTCHA).',
+    )
+  })
 })

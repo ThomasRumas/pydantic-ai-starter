@@ -69,7 +69,7 @@ class CompareProducts:
         sources = []
         if depth.products:
             try:
-                sources = await self.research.gather_sources(
+                sources, _ = await self.research.gather_sources(
                     f"best {product} review", depth, reporter
                 )
             except WebSearchUnavailableError:

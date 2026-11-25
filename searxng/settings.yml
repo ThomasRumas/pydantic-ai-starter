@@ -1,11 +1,20 @@
 use_default_settings:
   engines:
     # Few reliable general engines: faster, fewer CAPTCHA/ban failures than the full default list.
+    # Verified live 2026-11-25: brave/mojeek return unusable go/v1 redirect URLs; google/qwant answer "access denied".
     keep_only:
+      - bing
       - duckduckgo
       - wikipedia
       - github
       - stackoverflow
+general:
+  # Newer SearXNG refuses to load the wikipedia engine without a contact URL.
+  contact_url: "mailto:dev@localhost"
+engines:
+  # bing ships disabled: true in recent SearXNG; keep_only only filters, it does not re-enable.
+  - name: bing
+    disabled: false
 server:
   secret_key: "local-dev-only-change-me"
   limiter: false

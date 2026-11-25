@@ -9,7 +9,7 @@ from src.application.progress import StepReporter
 from src.domain.agents import AgentRole
 from src.domain.errors import WebSearchUnavailableError
 from src.domain.pages import Link, Page
-from src.domain.research import SearchHit, Source
+from src.domain.research import SearchHit, SearchOutcome, Source
 from src.domain.shopping import Offer, ProductPlan, Ranking
 
 
@@ -59,16 +59,22 @@ class FakeReader:
 
 
 class FakeSearch:
-    def __init__(self, hits: list[SearchHit] | None = None, down: bool = False) -> None:
+    def __init__(
+        self,
+        hits: list[SearchHit] | None = None,
+        down: bool = False,
+        unresponsive: tuple[str, ...] = (),
+    ) -> None:
         self.hits = hits or []
         self.down = down
+        self.unresponsive = unresponsive
         self.queries: list[str] = []
 
-    async def search(self, query: str, limit: int) -> list[SearchHit]:
+    async def search(self, query: str, limit: int) -> SearchOutcome:
         self.queries.append(query)
         if self.down:
             raise WebSearchUnavailableError("down")
-        return self.hits[:limit]
+        return SearchOutcome(self.hits[:limit], self.unresponsive)
 
 
 class FakeSynthesizer:

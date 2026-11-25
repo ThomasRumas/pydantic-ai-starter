@@ -40,6 +40,14 @@ class SearchHit:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchOutcome:
+    """Search hits, plus the engines that failed to answer (names, with reason when known)."""
+
+    hits: list[SearchHit]
+    unresponsive: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Source:
     title: str
     url: str

@@ -66,7 +66,16 @@ def test_search_down_is_reported_without_raising() -> None:
 
 
 def test_no_results() -> None:
-    assert run(FakeSearch([]), FakeReader(), FakeSynthesizer()).status == "no_results"
+    result = run(FakeSearch([]), FakeReader(), FakeSynthesizer())
+    assert result.status == "no_results"
+    assert result.detail is None
+
+
+def test_no_results_names_the_engines_that_did_not_answer() -> None:
+    search = FakeSearch([], unresponsive=("duckduckgo (CAPTCHA)", "bing"))
+    result = run(search, FakeReader(), FakeSynthesizer())
+    assert result.status == "no_results"
+    assert result.detail == "Search engines did not answer: duckduckgo (CAPTCHA), bing."
 
 
 def test_known_page_is_source_one_with_its_declared_rating() -> None:

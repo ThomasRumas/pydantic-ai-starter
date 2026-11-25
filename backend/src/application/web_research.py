@@ -59,7 +59,7 @@ class ResearchWeb:
             async with reporter.step("read_page", url):
                 page = await self._known_page(url, question, depth.chars)
         try:
-            found = await self.gather_sources(
+            found, unresponsive = await self.gather_sources(
                 review_query(page, question),
                 depth,
                 reporter,
@@ -68,13 +68,14 @@ class ResearchWeb:
         except WebSearchUnavailableError as exc:
             if page is None:
                 return ResearchResult("search_unavailable", detail=str(exc))
-            found = []
+            found, unresponsive = [], ()
         sources = [
             *([page] if page else []),
             *(s for s in found if not (page and s.url == page.url)),
         ]
         if not sources:
-            return ResearchResult("no_results")
+            detail = f"Search engines did not answer: {', '.join(unresponsive)}." if unresponsive else None
+            return ResearchResult("no_results", detail=detail)
         async with reporter.step("synthesize", f"{len(sources)} sources"):
             raw = await self.synthesizer.synthesize(question, sources, usage)
         answer = clean_citations(raw.strip(), len(sources))
@@ -82,10 +83,14 @@ class ResearchWeb:
 
     async def gather_sources(
         self, query: str, depth: Depth, reporter: StepReporter, *, deep: bool = False
-    ) -> list[Source]:
-        """Search, then read the top hits in parallel. Falls back on search snippets."""
+    ) -> tuple[list[Source], tuple[str, ...]]:
+        """Search, then read the top hits in parallel. Falls back on search snippets.
+
+        Returns the sources and the engines that did not answer, so a `no_results` can say why.
+        """
         async with reporter.step("search", query):
-            hits = await self.search.search(query, depth.pages)
+            outcome = await self.search.search(query, depth.pages)
+        hits = outcome.hits
         logger.info("research.search_done query=%r hits=%d", query, len(hits))
         async with reporter.step("read_pages", f"{len(hits)} pages"):
             sources = await self._read_sources(hits, query, depth.chars)
@@ -94,7 +99,7 @@ class ResearchWeb:
             async with reporter.step("crawl_site", sources[0].url):
                 extra = await self._crawl_site(sources[0].url, query, depth.chars)
             sources += [s for s in extra if s.url not in known]
-        return sources or [Source(h.title, h.url, h.snippet) for h in hits]
+        return (sources or [Source(h.title, h.url, h.snippet) for h in hits]), outcome.unresponsive
 
     async def _known_page(self, url: str, question: str, chars: int) -> Source | None:
         """The page itself as the first source, with the reviews it declares in Schema.org."""

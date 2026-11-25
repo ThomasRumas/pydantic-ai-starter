@@ -13,7 +13,7 @@ from src.domain.metrics import SessionMetrics
 from src.domain.model_info import ModelMetadata
 from src.domain.pages import Page
 from src.domain.questions import Questionnaire
-from src.domain.research import SearchHit, Source
+from src.domain.research import SearchOutcome, Source
 from src.domain.run import RunOutcome
 from src.domain.shopping import Offer, ProductPlan, Ranking
 from src.domain.travel import TravelResult
@@ -50,8 +50,8 @@ class ModelCatalog(Protocol):
 
 
 class WebSearch(Protocol):
-    async def search(self, query: str, limit: int) -> list[SearchHit]:
-        """Deduplicated hits; raises WebSearchUnavailableError when the engine is down."""
+    async def search(self, query: str, limit: int) -> SearchOutcome:
+        """Deduplicated hits plus the engines that did not answer; raises WebSearchUnavailableError when the engine is down."""
         ...
 
 

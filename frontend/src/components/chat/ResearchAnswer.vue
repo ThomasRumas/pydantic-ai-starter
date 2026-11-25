@@ -21,7 +21,7 @@ defineProps<{ result: WebResearchResult }>()
       Web search is unavailable right now{{ result.detail ? `: ${result.detail}` : '' }}.
     </p>
     <p v-else-if="result.status === 'no_results'" class="text-muted-foreground" role="status">
-      The web search returned no results.
+      The web search returned no results{{ result.detail ? `: ${result.detail}` : '' }}.
     </p>
     <template v-else>
       <div class="markdown" v-html="renderAssistantMarkdown(result.answer)" />
