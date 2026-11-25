@@ -16,6 +16,15 @@ import { Badge } from '../ui/badge'
 import { Bubble, BubbleContent } from '../ui/bubble'
 import { Button } from '../ui/button'
 import { CardContent, CardFooter } from '../ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../ui/empty'
 import {
   InputGroup,
@@ -34,6 +43,7 @@ import {
 } from '../ui/message-scroller'
 import {
   ArrowUp,
+  ChevronDown,
   CircleCheck,
   LoaderCircle,
   MessageCircleDashed,
@@ -108,6 +118,7 @@ const selectedModel = computed({
     if (session) void store.updateSession({ ...session, model: value || undefined })
   },
 })
+const modelChoiceLabel = computed(() => selectedModel.value || 'Server default')
 
 const chat = new Chat({
   transport: new DefaultChatTransport({
@@ -609,19 +620,37 @@ onUnmounted(() => {
             @click="fileInput?.click()"
             ><Plus
           /></InputGroupButton>
-          <label class="sr-only" for="chat-model">Model</label>
-          <select
-            id="chat-model"
-            v-model="selectedModel"
-            :disabled="isBusy"
-            class="ml-auto h-8 max-w-36 min-w-0 shrink-0 rounded-md border border-input bg-input/30 px-2 text-xs shadow-xs outline-none transition-[color,box-shadow,transform] duration-100 active:scale-[0.97] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
-            @click.stop
-          >
-            <option value="">Server default</option>
-            <option v-for="entry in catalog.models" :key="entry.id" :value="entry.id">
-              {{ entry.id }}
-            </option>
-          </select>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <InputGroupButton
+                id="chat-model"
+                type="button"
+                size="sm"
+                variant="outline"
+                class="ml-auto min-w-0 max-w-36"
+                :disabled="isBusy"
+                :aria-label="`Model: ${modelChoiceLabel}`"
+              >
+                <span class="truncate">{{ modelChoiceLabel }}</span>
+                <ChevronDown />
+              </InputGroupButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" class="w-48">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Model</DropdownMenuLabel>
+                <DropdownMenuRadioGroup v-model="selectedModel">
+                  <DropdownMenuRadioItem value="">Server default</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem
+                    v-for="entry in catalog.models"
+                    :key="entry.id"
+                    :value="entry.id"
+                  >
+                    <span class="max-w-36 truncate">{{ entry.id }}</span>
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <span class="relative shrink-0">
             <button
               type="button"

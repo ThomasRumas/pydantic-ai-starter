@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@ai-sdk/vue": "^3.0.57",
-    "@lucide/vue": "^1.79.0",
+    "@lucide/vue": "^1.80.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vue/devtools-api": "^8.2.1",
     "@vueuse/core": "^14.4.0",

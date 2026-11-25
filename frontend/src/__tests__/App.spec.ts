@@ -319,11 +319,11 @@ describe('App', () => {
     await store.updateSession({ ...chosenSession, model: 'beta' })
 
     const wrapper = mount(App)
-    const select = () => wrapper.get('#chat-model').element as HTMLSelectElement
-    await vi.waitFor(() => expect(select().value).toBe('beta'))
+    const triggerLabel = () => wrapper.get('#chat-model').attributes('aria-label')
+    await vi.waitFor(() => expect(triggerLabel()).toBe('Model: beta'))
 
     store.selectSession(defaultSession.id)
-    await vi.waitFor(() => expect(select().value).toBe(''))
+    await vi.waitFor(() => expect(triggerLabel()).toBe('Model: Server default'))
   })
 
   it('renders dark extensible agent navigation without an agent list', async () => {

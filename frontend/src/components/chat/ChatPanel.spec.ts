@@ -78,6 +78,27 @@ describe('ChatPanel', () => {
     await new SessionDatabase().clear()
   })
 
+  const menuRadioItems = () =>
+    Array.from(document.body.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-radio-item"]'))
+
+  async function openModelMenu(wrapper: ReturnType<typeof mount>) {
+    // idempotent: re-clicking an open trigger would toggle the menu closed
+    if (wrapper.get('#chat-model').attributes('aria-expanded') !== 'true') {
+      await wrapper.get('#chat-model').trigger('click')
+    }
+    await vi.waitFor(() => expect(menuRadioItems().length).toBeGreaterThan(0))
+  }
+
+  async function pickModel(wrapper: ReturnType<typeof mount>, label: string) {
+    await openModelMenu(wrapper)
+    const item = menuRadioItems().find((el) => el.textContent?.trim() === label)
+    if (!item) throw new Error(`Model menu is missing "${label}"`)
+    item.click()
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe(`Model: ${label}`),
+    )
+  }
+
   it('sends active session id in chat transport headers', async () => {
     const store = useSessionStore()
     store.createSession()
@@ -97,9 +118,11 @@ describe('ChatPanel', () => {
     const store = useSessionStore()
     store.createSession()
     const wrapper = mount(ChatPanel)
-    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
 
-    await wrapper.get('#chat-model').setValue('model-b')
+    await pickModel(wrapper, 'model-b')
 
     expect(store.activeSession?.model).toBe('model-b')
     const request = transportOptions.prepareSendMessagesRequest?.({
@@ -162,9 +185,11 @@ describe('ChatPanel', () => {
     const store = useSessionStore()
     store.createSession()
     const wrapper = mount(ChatPanel)
-    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
-    await wrapper.get('#chat-model').setValue('model-a')
-    await wrapper.get('#chat-model').setValue('')
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
+    await pickModel(wrapper, 'model-a')
+    await pickModel(wrapper, 'Server default')
 
     expect(store.activeSession?.model).toBeUndefined()
     const request = transportOptions.prepareSendMessagesRequest?.({
@@ -182,25 +207,31 @@ describe('ChatPanel', () => {
     const store = useSessionStore()
     const first = store.createSession()
     const wrapper = mount(ChatPanel)
-    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
-    const select = () => wrapper.get('#chat-model').element as HTMLSelectElement
-    expect(select().options).toHaveLength(3)
-    expect(Array.from(select().options).map((option) => option.value)).toEqual([
-      '',
+    await openModelMenu(wrapper)
+    expect(menuRadioItems().map((item) => item.textContent?.trim())).toEqual([
+      'Server default',
       'model-a',
       'model-b',
     ])
-    expect(select().value).toBe('')
+    expect(
+      document.body.querySelector('[data-slot="dropdown-menu-radio-item"][data-state="checked"]')
+        ?.textContent,
+    ).toContain('Server default')
 
-    await wrapper.get('#chat-model').setValue('model-a')
+    await pickModel(wrapper, 'model-a')
     const second = store.createSession()
     store.selectSession(first.id)
     await nextTick()
-    expect(select().value).toBe('model-a')
+    expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: model-a')
+    await openModelMenu(wrapper)
+    expect(
+      document.body.querySelector('[data-slot="dropdown-menu-radio-item"][data-state="checked"]')
+        ?.textContent,
+    ).toContain('model-a')
 
     store.selectSession(second.id)
     await nextTick()
-    expect(select().value).toBe('')
+    expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default')
   })
 
   it('offers only the server default after the catalog fetch fails', async () => {
@@ -211,9 +242,43 @@ describe('ChatPanel', () => {
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
     await nextTick()
-    expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(1)
-    expect(wrapper.get('#chat-model').findAll('option')[0]?.text()).toBe('Server default')
+    await openModelMenu(wrapper)
+    expect(menuRadioItems().map((item) => item.textContent?.trim())).toEqual(['Server default'])
     expect(uploadInput(wrapper).disabled).toBe(true)
+  })
+
+  it('keeps the full long model id in the aria-label while the truncated button clips it', async () => {
+    const longId = 'meta-llama-4-complex-scientific-reasoning-405b-instruct-preview-v3'
+    mediaCatalog([{ id: longId }])
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
+
+    await pickModel(wrapper, longId)
+
+    const trigger = wrapper.get('#chat-model')
+    expect(trigger.attributes('aria-label')).toBe(`Model: ${longId}`)
+    expect(trigger.classes()).toContain('max-w-36')
+    expect(store.activeSession?.model).toBe(longId)
+  })
+
+  it('disables the model trigger and blocks the menu while the chat is busy', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    const wrapper = mount(ChatPanel)
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
+    // same reason as the attach button: the trigger must not submit the composer form
+    expect(wrapper.get('#chat-model').attributes('type')).toBe('button')
+
+    status.value = 'streaming'
+    await nextTick()
+    expect((wrapper.get('#chat-model').element as HTMLButtonElement).disabled).toBe(true)
+    expect(document.body.querySelector('[data-slot="dropdown-menu-radio-item"]')).toBeNull()
   })
 
   const uploadInput = (wrapper: ReturnType<typeof mount>) =>
@@ -232,14 +297,16 @@ describe('ChatPanel', () => {
     const store = useSessionStore()
     store.createSession()
     const wrapper = mount(ChatPanel)
-    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
 
     expect(uploadInput(wrapper).disabled).toBe(true)
     const attachButton = wrapper.get('button[aria-label="Attach files"]').element as HTMLButtonElement
     expect(attachButton.disabled).toBe(true)
     // a type-less button in the composer <form> would default to submit and send the draft
     expect(attachButton.getAttribute('type')).toBe('button')
-    await wrapper.get('#chat-model').setValue('model-b')
+    await pickModel(wrapper, 'model-b')
     await nextTick()
     expect(uploadInput(wrapper).disabled).toBe(true)
     expect(
@@ -252,10 +319,12 @@ describe('ChatPanel', () => {
     const store = useSessionStore()
     store.createSession()
     const wrapper = mount(ChatPanel)
-    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(2))
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
     expect(uploadInput(wrapper).disabled).toBe(true)
 
-    await wrapper.get('#chat-model').setValue('audio-model')
+    await pickModel(wrapper, 'audio-model')
     await nextTick()
 
     expect(uploadInput(wrapper).disabled).toBe(false)
@@ -316,7 +385,7 @@ describe('ChatPanel', () => {
     await vi.waitFor(() => expect(uploadInput(wrapper).disabled).toBe(false))
     expect(uploadInput(wrapper).getAttribute('accept')).toBe('image/*')
 
-    await wrapper.get('#chat-model').setValue('plain-model')
+    await pickModel(wrapper, 'plain-model')
     await nextTick()
     expect(uploadInput(wrapper).disabled).toBe(true)
   })
@@ -538,8 +607,10 @@ describe('ChatPanel', () => {
     const store = useSessionStore()
     store.createSession()
     const wrapper = mount(ChatPanel)
-    await vi.waitFor(() => expect(wrapper.get('#chat-model').findAll('option')).toHaveLength(3))
-    await wrapper.get('#chat-model').setValue('model-a')
+    await vi.waitFor(() =>
+      expect(wrapper.get('#chat-model').attributes('aria-label')).toBe('Model: Server default'),
+    )
+    await pickModel(wrapper, 'model-a')
     chatOptions.onData?.({
       type: 'data-session-metrics',
       data: { input_tokens: 2000, output_tokens: 48, cache_read_tokens: 1200, total_tokens: 2048 },
