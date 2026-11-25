@@ -22,23 +22,21 @@ const panel = {
   total_tokens: 17,
 }
 
-function expectSharedBadgeDefaults(classes: string[]) {
-  expect(classes).toEqual(
-    expect.arrayContaining(['w-fit', 'whitespace-nowrap', 'shrink-0', 'font-medium']),
-  )
-  for (const activityClass of ['max-w-full', 'whitespace-normal', 'break-all', 'font-normal']) {
-    expect(classes).not.toContain(activityClass)
-  }
+function runLine(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-slot="trace-collapsible-trigger"] [data-slot="trace-line"]')
 }
 
 describe('DelegatedSpecialistPanel', () => {
   it('renders active specialist text and tool activity expanded', () => {
     const wrapper = mount(DelegatedSpecialistPanel, { props: { panel } })
 
-    expect(wrapper.get('details').attributes('open')).toBeDefined()
+    expect(wrapper.get('[data-specialist]').attributes('data-specialist')).toBe('web_research')
+    expect(runLine(wrapper).attributes('data-status')).toBe('running')
+    expect(wrapper.get('[data-slot="trace-collapsible"]').attributes('data-state')).toBe('open')
+    const content = wrapper.get('[data-specialist-content]')
+    expect(content.text()).toContain('Research is streaming.')
+    expect(content.text()).toContain('Ran search')
     expect(wrapper.text()).toContain('Web research')
-    expect(wrapper.text()).toContain('Research is streaming.')
-    expect(wrapper.text()).toContain('search: result available')
     expect(wrapper.get('[aria-label="Specialist metadata"]').text()).toContain('Input: 12')
     expect(wrapper.text()).toContain('Output: 5')
     expect(wrapper.text()).toContain('Cache read: 3')
@@ -50,9 +48,9 @@ describe('DelegatedSpecialistPanel', () => {
     const wrapper = mount(DelegatedSpecialistPanel, { props: { panel } })
     await wrapper.setProps({ panel: { ...panel, status: 'complete' } })
 
-    expect(wrapper.get('details').attributes('open')).toBeUndefined()
-    await wrapper.get('summary').trigger('click')
-    expect(wrapper.get('details').attributes('open')).toBeDefined()
+    expect(wrapper.get('[data-slot="trace-collapsible"]').attributes('data-state')).toBe('closed')
+    await wrapper.get('[data-slot="trace-collapsible-trigger"]').trigger('click')
+    expect(wrapper.get('[data-slot="trace-collapsible"]').attributes('data-state')).toBe('open')
   })
 
   it('shows Unavailable for locally cancelled unmeasured usage', () => {
@@ -68,15 +66,14 @@ describe('DelegatedSpecialistPanel', () => {
         },
       },
     })
+    expect(runLine(wrapper).attributes('data-status')).toBe('pending')
     const metadata = wrapper.get('[aria-label="Specialist metadata"]')
     expect(metadata.text()).toContain('Input: Unavailable')
-    for (const badge of metadata.findAll('[data-slot="badge"]')) {
-      expectSharedBadgeDefaults(badge.classes())
-    }
-    expect(wrapper.text()).toContain('cancelled')
+    // Collapsed terminal panels keep their content mounted, so the cancelled message stays.
+    expect(wrapper.get('[data-specialist-content]').text()).toContain('cancelled')
   })
 
-  it('contains long failed tool activity without changing status or metadata badges', () => {
+  it('contains long failed tool activity without dropping status or metadata', () => {
     const longUrl = `https://example.com/${'unbroken'.repeat(30)}`
     const wrapper = mount(DelegatedSpecialistPanel, {
       props: {
@@ -95,21 +92,13 @@ describe('DelegatedSpecialistPanel', () => {
       },
     })
 
+    expect(runLine(wrapper).attributes('data-status')).toBe('error')
     const activity = wrapper
-      .findAll('[data-slot="badge"]')
-      .find((badge) => badge.text().includes(longUrl))
+      .findAll('[data-specialist-content] [data-slot="trace-line"]')
+      .find((line) => line.text().includes(longUrl))
     expect(activity).toBeDefined()
     expect(activity!.text()).toBe(`fetch: failed — ${longUrl}`)
-    expect(activity!.classes()).toEqual(
-      expect.arrayContaining(['w-fit', 'max-w-full', 'whitespace-normal', 'break-all']),
-    )
-
-    const status = wrapper.get('[data-status="failed"]')
-    expectSharedBadgeDefaults(status.classes())
-    for (const badge of wrapper
-      .get('[aria-label="Specialist metadata"]')
-      .findAll('[data-slot="badge"]')) {
-      expectSharedBadgeDefaults(badge.classes())
-    }
+    expect(wrapper.get('[data-specialist-content]').text()).toContain('failed')
+    expect(wrapper.get('[aria-label="Specialist metadata"]').text()).toContain('Input: 12')
   })
 })

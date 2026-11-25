@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { ArrowUpRight, Globe } from '@lucide/vue'
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '../ui/trace'
 import { renderAssistantMarkdown } from '../../services/markdown/markdown'
 import type { WebResearchResult } from './dto/tool-results.dto'
 
@@ -15,21 +25,35 @@ defineProps<{ result: WebResearchResult }>()
     </p>
     <template v-else>
       <div class="markdown" v-html="renderAssistantMarkdown(result.answer)" />
-      <div v-if="result.sources.length">
-        <h3 class="text-sm font-semibold">Sources</h3>
-        <ol class="mt-1 flex flex-col gap-0.5 text-sm">
-          <li v-for="source in result.sources" :key="source.number">
-            [{{ source.number }}]
-            <a
-              :href="source.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="break-all underline"
-              >{{ source.title || source.url }}</a
-            >
-          </li>
-        </ol>
-      </div>
+      <Trace v-if="result.sources.length">
+        <TraceCollapsible default-open>
+          <TraceCollapsibleTrigger>
+            <TraceLine>
+              <TraceIcon><Globe /></TraceIcon>
+              <TraceTitle>Used {{ result.sources.length }} sources</TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent>
+            <Trace>
+              <a
+                v-for="source in result.sources"
+                :key="source.number"
+                :href="source.url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <TraceLine>
+                  <TraceTitle>
+                    {{ source.title || source.url }}
+                    <span class="sr-only"> (opens in a new tab)</span>
+                  </TraceTitle>
+                  <TraceIcon><ArrowUpRight /></TraceIcon>
+                </TraceLine>
+              </a>
+            </Trace>
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      </Trace>
     </template>
   </section>
 </template>

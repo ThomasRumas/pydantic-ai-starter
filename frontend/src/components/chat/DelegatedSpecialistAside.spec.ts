@@ -55,7 +55,7 @@ describe('DelegatedSpecialistAside', () => {
       wrapper.findAll('[data-specialist]').map((item) => item.attributes('data-specialist')),
     ).toEqual(['web_research', 'web_research'])
     expect(wrapper.text()).toContain('search: failed — offline')
-    expect(wrapper.text()).toContain('search: result available')
+    expect(wrapper.text()).toContain('Ran search')
     expect(wrapper.text()).toContain('cancelled')
   })
 })
