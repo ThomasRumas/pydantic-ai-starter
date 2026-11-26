@@ -23,7 +23,7 @@ function cleanOutgoingPart<T extends MessagePart>(part: T): T {
 }
 
 /** Tool parts the orchestrator's tools produce; their parts are rendered by dedicated components. */
-export const ASK_USER_TOOL = 'tool-ask_user'
+export const ASK_USER_TOOL = 'tool-ask_user_questions'
 export const SHOPPING_TOOL = 'tool-shopping'
 export const WEB_RESEARCH_TOOL = 'tool-web_research'
 export const TRAVEL_TOOL = 'tool-travel'

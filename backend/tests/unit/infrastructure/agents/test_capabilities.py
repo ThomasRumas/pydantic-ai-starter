@@ -42,6 +42,14 @@ def test_every_tool_is_available_at_the_start() -> None:
     assert names([user()]) == [ASK_USER, "web_research", "shopping", "travel"]
 
 
+def test_the_questions_tool_name_is_the_one_the_browser_part_type_carries() -> None:
+    assert ASK_USER == "ask_user_questions"
+
+
+def test_no_tool_is_left_once_two_specialists_answered_in_one_message() -> None:
+    assert names([user(), returned("web_research", "shopping")]) == []
+
+
 def test_no_tool_is_left_once_questions_were_asked_in_this_run() -> None:
     assert names([user(), ModelResponse(parts=[]), returned(ASK_USER)]) == []
 

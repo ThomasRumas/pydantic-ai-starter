@@ -40,7 +40,6 @@ from src.infrastructure.agents.travel import PydanticAITravelPlanner
 logger = logging.getLogger(__name__)
 
 ORCHESTRATOR_PROMPT = "orchestrator.md"
-ALREADY_DONE = "Already done for this message: use the result of the first call."
 EventSink = Callable[[DelegationEvent], Awaitable[None]]
 
 
@@ -81,16 +80,8 @@ def build_orchestrator_agent(
         merchants=merchants,
     )
 
-    # One call per specialist and user message: a small model may emit the same call twice in one
-    # response, and each call costs minutes of crawling and LLM time. The agent is built per request.
-    started: set[str] = set()
-
-    def first_call(name: str) -> bool:
-        if name in started:
-            return False
-        started.add(name)
-        return True
-
+    # A specialist may be called again in the same message with a different question; the cap in
+    # capabilities.select_tools drops every tool after the second specialist return.
     async def web_research(
         ctx: RunContext[Any],
         question: str,
@@ -105,8 +96,6 @@ def build_orchestrator_agent(
         listed and the user did not say which one, ask them first instead of calling this tool.
         `detailed`: false for a first search; true only to go deeper on a topic already answered.
         """
-        if not first_call("web_research"):
-            return ALREADY_DONE
         result = await delegate_to_specialist(
             ctx,
             AgentRole.WEB_RESEARCH,
@@ -133,8 +122,6 @@ def build_orchestrator_agent(
         `budget`: maximum price as a plain number.
         `detailed`: false for a first search; true only to go deeper on a search already shown.
         """
-        if not first_call("shopping"):
-            return ALREADY_DONE
         result = await delegate_to_specialist(
             ctx,
             AgentRole.SHOPPING,
@@ -156,8 +143,6 @@ def build_orchestrator_agent(
         dates (YYYY-MM-DD), number of travelers, budget and preferences. The specialist has no
         memory of the conversation.
         """
-        if not first_call("travel"):
-            return ALREADY_DONE
         result = await delegate_to_specialist(
             ctx,
             AgentRole.TRAVEL,
@@ -170,13 +155,19 @@ def build_orchestrator_agent(
         )
         return travel_payload(result)
 
-    async def ask_user(ctx: RunContext[Any], known: str, missing: str) -> dict[str, Any] | str:
-        """Ask the user for details you still need. They get a short form of choices.
+    async def ask_user_questions(
+        ctx: RunContext[Any], known: str, missing: str
+    ) -> dict[str, Any] | str:
+        """Ask the user: always use this tool to ask, never write questions in your reply.
+
+        Call it whenever a detail you need is missing, and when the user asks you to ask questions.
+        Never invent an answer for a missing detail: ask instead. Put every question in one call
+        (3 questions at most, 2 rounds per message). The form shows them one at a time and the
+        answers arrive as the user's next message, so stop after this call.
 
         `known`: what the user already told you, in one sentence.
-        `missing`: what you still need to find out, for example "departure time, budget, hotel
-        area". Write both in the user's language. Never put questions in your own reply: call this
-        tool instead, then stop. The answers arrive as the user's next message.
+        `missing`: what you still need, for example "departure time, budget, hotel area".
+        Write both in the user's language.
         """
         try:
             questionnaire = await writer.write(known, missing, ctx.usage)
@@ -190,7 +181,7 @@ def build_orchestrator_agent(
         settings,
         name="orchestrator_agent",
         instructions=[load_prompt(ORCHESTRATOR_PROMPT), todays_date_instruction],
-        tools=[ask_user, web_research, shopping, travel],
+        tools=[ask_user_questions, web_research, shopping, travel],
         tracker=tracker,
         context_window=context_window,
         on_usage=on_usage,

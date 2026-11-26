@@ -1434,14 +1434,14 @@ describe('ChatPanel', () => {
     )
   })
 
-  // Questions form: the orchestrator's ask_user tool part, answered as a normal user message.
+  // Questions form: the orchestrator's questions tool part, answered as a normal user message.
   const askUser = (state: 'input-available' | 'output-available' = 'output-available') => ({
-    type: 'tool-ask_user',
+    type: 'tool-ask_user_questions',
     toolCallId: 'c1',
     state,
     input: { known: 'a mouse', missing: 'hand' },
     output: {
-      kind: 'ask_user',
+      kind: 'ask_user_questions',
       title: 'To refine my advice',
       intro: '',
       questions: [{ question: 'Left or right handed?', options: ['Left', 'Right'] }],
@@ -1496,6 +1496,24 @@ describe('ChatPanel', () => {
 
     await wrapper.get('[data-testid="ask-user-form"] form').trigger('submit')
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  // the model ignores the questions tool and writes them in prose: the thread must not break
+  it('renders a reply that wrote its questions as free text, as a plain text part', async () => {
+    useSessionStore().createSession()
+    messages.value = [
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'a mouse' }] },
+      {
+        id: 'a1',
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'What is your budget?\nAnd which hand do you use?' }],
+      },
+    ]
+    const wrapper = mount(ChatPanel)
+    await nextTick()
+
+    expect(wrapper.text()).toContain('which hand do you use?')
+    expect(wrapper.find('[data-testid="ask-user-form"]').exists()).toBe(false)
   })
 
   it('shows the Empty thread state and no scroller when the session has no messages', async () => {

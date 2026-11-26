@@ -9,7 +9,7 @@ flowchart TD
     UI["Chat UI (Vercel AI SDK)"] --> ORCH
     subgraph ORCH["Orchestrator (system_prompts/orchestrator.md)"]
         D{"Decide"}
-        D -->|detail missing| ASK["ask_user: one bounded batch of questions"]
+        D -->|detail missing| ASK["ask_user_questions: all questions in one call"]
         D -->|buy / compare| B
         D -->|facts / reviews / page| A
     end
@@ -36,13 +36,16 @@ checked by code (`clean_citations`, `validated_models`, `price_in_text`, `ground
   name (hard-coded in the module that builds the agent) and passed as `instructions=`.
 - **Tool results** are structured JSON (`tool_payloads.py`). The browser renders them from the tool
   part; the model sees the same JSON, so it never retypes prices or links. Finished `shopping`,
-  `web_research` and `ask_user` parts are kept in the session (IndexedDB) because the model needs
-  them to resolve "the second one" or to reuse a product link.
-- **`ask_user`**: a flat tool, `ask_user(known, missing)`, two strings. A small model called the
-  previous nested schema (a list of questions, each with a list of options) badly and wrote its
-  questions as plain text. The form is now written by a focused helper call
-  (`PydanticAIQuestionWriter`, prompt `questions.md`, structured output) and the tool returns it as
-  the result (`kind: "ask_user"`): the browser renders the form from the tool *output*.
+  `web_research` and `ask_user_questions` parts are kept in the session (IndexedDB) because the model
+  needs them to resolve "the second one" or to reuse a product link.
+- **`ask_user_questions`**: a flat tool, `ask_user_questions(known, missing)`, two strings, and the
+  only way to ask the user anything (its description says so: never write the questions in the reply,
+  never invent a missing detail, all questions in one call). A small model called the previous nested
+  schema (a list of questions, each with a list of options) badly and wrote its questions as plain
+  text. The form is now written by a focused helper call (`PydanticAIQuestionWriter`, prompt
+  `questions.md`, structured output) and the tool returns it as the result
+  (`kind: "ask_user_questions"`): the browser renders the form from the tool *output*, one question at
+  a time.
   `build_questionnaire` (`domain/questions.py`) brings the draft within the bounds (3 questions, 2 to
   4 distinct options each) by cutting instead of rejecting. If no form can be written, the tool
   answers with text and the orchestrator asks in one short message. Once it was called in a run,
@@ -62,11 +65,13 @@ checked by code (`clean_citations`, `validated_models`, `price_in_text`, `ground
     `destination_info` did: they are not exposed).
   - At most 8 tool calls per proposal (`UsageLimits`). If the server cannot be reached the
     specialist answers `status: "unavailable"` with the URL, and the chat goes on.
-  - The orchestrator asks (`ask_user`) for origin, destination, dates and travelers first, then calls
-    `travel` once with a complete brief.
+  - The orchestrator asks (`ask_user_questions`) for origin, destination, dates and travelers first,
+    then calls `travel` with a complete brief.
   - The container has no browser: sources that need browser cookies return a typed status instead.
   - trvl is licensed PolyForm Noncommercial.
-- **Call limit**: at most 2 specialist calls per user message (`capabilities.py`).
+- **Call limit**: at most 2 specialist calls per user message (`capabilities.py`). They may repeat the
+  same specialist with a different question (there is no same-call dedupe: the cap is what bounds the
+  crawling cost); after the second specialist returns, `select_tools` hides every tool.
 - **Thinking**: helper agents pass the unified `ModelSettings(thinking=False)`. The framework drops it
   for models whose profile has no thinking control, so nothing provider-specific is coupled; for a
   local reasoning model, disable reasoning on the server instead.

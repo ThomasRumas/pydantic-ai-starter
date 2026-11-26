@@ -36,7 +36,7 @@ def test_saved_shopping_result_and_questions_reload_as_tool_exchanges() -> None:
             "role": "assistant",
             "parts": [
                 {
-                    "type": "tool-ask_user",
+                    "type": "tool-ask_user_questions",
                     "toolCallId": "c1",
                     "state": "output-available",
                     "input": {"known": "a mouse", "missing": "hand"},
@@ -74,8 +74,8 @@ def test_saved_shopping_result_and_questions_reload_as_tool_exchanges() -> None:
         for p in m.parts
         if isinstance(p, ToolReturnPart)
     ]
-    assert calls == ["ask_user", "shopping"]
-    assert [r.tool_name for r in returns] == ["ask_user", "shopping"]
+    assert calls == ["ask_user_questions", "shopping"]
+    assert [r.tool_name for r in returns] == ["ask_user_questions", "shopping"]
     assert "Hand?" in str(returns[0].content)
     assert "26.99" in str(returns[1].content)
 
@@ -120,5 +120,6 @@ def test_travel_payload_shape_is_stable() -> None:
 def test_questions_payload_shape_is_stable() -> None:
     form = build_questionnaire("T", "why", "Go", [Question("Hand?", ("L", "R"))])
     payload = questions_payload(form)
+    assert payload["kind"] == "ask_user_questions"
     assert set(payload) == {"kind", "title", "intro", "submit_label", "questions", "note"}
     assert payload["questions"] == [{"question": "Hand?", "options": ["L", "R"]}]

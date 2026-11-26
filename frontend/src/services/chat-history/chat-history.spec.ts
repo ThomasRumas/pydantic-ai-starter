@@ -69,7 +69,9 @@ describe('isContextToolPart', () => {
   it('keeps finished results of the orchestrator tools, nothing else', () => {
     expect(isContextToolPart({ type: 'tool-shopping', state: 'output-available' })).toBe(true)
     expect(isContextToolPart({ type: 'tool-web_research', state: 'output-available' })).toBe(true)
-    expect(isContextToolPart({ type: 'tool-ask_user', state: 'output-available' })).toBe(true)
+    expect(isContextToolPart({ type: 'tool-ask_user_questions', state: 'output-available' })).toBe(
+      true,
+    )
     expect(isContextToolPart({ type: 'tool-travel', state: 'output-available' })).toBe(true)
     expect(isContextToolPart({ type: 'tool-shopping', state: 'input-available' })).toBe(false)
     expect(isContextToolPart({ type: 'tool-other', state: 'output-available' })).toBe(false)

@@ -62,7 +62,7 @@ def travel_payload(result: TravelResult) -> dict[str, Any]:
 
 def questions_payload(questionnaire: Questionnaire) -> dict[str, Any]:
     return {
-        "kind": "ask_user",
+        "kind": "ask_user_questions",
         "title": questionnaire.title,
         "intro": questionnaire.intro,
         "submit_label": questionnaire.submit_label,

@@ -46,7 +46,7 @@ describe('tool result parsing', () => {
     ).toHaveLength(1)
     expect(
       parseAskUser({
-        kind: 'ask_user',
+        kind: 'ask_user_questions',
         title: 'T',
         questions: [{ question: 'Hand?', options: ['L', 'R'] }],
       }),
@@ -61,10 +61,10 @@ describe('tool result parsing', () => {
       }),
     ).toBeNull()
     expect(parseShopping({ ...shopping, kind: 'other' })).toBeNull()
-    expect(parseAskUser({ kind: 'ask_user', title: 'T', questions: [] })).toBeNull()
+    expect(parseAskUser({ kind: 'ask_user_questions', title: 'T', questions: [] })).toBeNull()
     expect(
       parseAskUser({
-        kind: 'ask_user',
+        kind: 'ask_user_questions',
         title: 'T',
         questions: [{ question: 'q', options: ['only one'] }],
       }),

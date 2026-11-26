@@ -37,7 +37,7 @@ const view = computed(() => {
   if (state !== 'output-available') return null
   if (type === ASK_USER_TOOL) {
     const form = parseAskUser(output)
-    return form ? ({ kind: 'ask_user', form } as const) : null
+    return form ? ({ kind: 'ask_user_questions', form } as const) : null
   }
   if (type === SHOPPING_TOOL) {
     const result = parseShopping(output)
@@ -68,7 +68,7 @@ const traceContent = computed(() =>
 
 <template>
   <AskUserForm
-    v-if="view?.kind === 'ask_user'"
+    v-if="view?.kind === 'ask_user_questions'"
     :form="view.form"
     :answer="answer"
     :disabled="disabled"

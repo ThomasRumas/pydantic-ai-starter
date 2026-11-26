@@ -11,10 +11,10 @@ from pydantic_ai.tools import ToolDefinition
 
 from src.domain.questions import MAX_QUESTION_ROUNDS
 
-ASK_USER = "ask_user"
+ASK_USER = "ask_user_questions"
 SPECIALISTS = frozenset({"web_research", "shopping", "travel"})
-# Specialist calls per user message: a small model likes to repeat a call with a reworded question,
-# and each call costs seconds of crawling.
+# Two specialist calls per user message, whatever their arguments: a model may ask two different
+# questions, and each call costs minutes of crawling. This cap is the only per-message guard.
 MAX_SPECIALIST_CALLS = 2
 
 

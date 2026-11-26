@@ -48,5 +48,18 @@ def test_the_date_instruction_names_the_day_so_relative_dates_can_be_resolved(da
     assert f"{day:%A}" in line
 
 
+def test_the_orchestrator_prompt_carries_the_questions_contract() -> None:
+    prompt = prompts.load_prompt(ORCHESTRATOR_PROMPT).lower()
+    for rule in (
+        "never write questions in your reply",
+        "never guess a missing detail",
+        "when the user asks you to ask questions",
+        "one call",
+    ):
+        assert rule in prompt
+    # every occurrence of the tool name is the renamed one: the old name is gone, not aliased
+    assert prompt.count("ask_user") == prompt.count("ask_user_questions")
+
+
 def test_the_date_instruction_defaults_to_the_current_day() -> None:
     assert datetime.now().astimezone().date().isoformat() in prompts.todays_date_instruction()

@@ -62,8 +62,8 @@ function parseWith<T>(schema: z.ZodType<T>, value: unknown): T | null {
   return parsed.success ? parsed.data : null
 }
 
-/** The form the `ask_user` tool returned: the backend writes it, the browser only renders it. */
-const askUserResultSchema = askUserSchema.extend({ kind: z.literal('ask_user') })
+/** The form the `ask_user_questions` tool returned: the backend writes it, the browser renders it. */
+const askUserResultSchema = askUserSchema.extend({ kind: z.literal('ask_user_questions') })
 
 export const parseAskUser = (output: unknown) => parseWith(askUserResultSchema, output)
 export const parseShopping = (output: unknown) => parseWith(shoppingSchema, output)

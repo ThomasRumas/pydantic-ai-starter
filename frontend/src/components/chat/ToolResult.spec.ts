@@ -4,7 +4,7 @@ import ToolResult from './ToolResult.vue'
 
 const askInput = { known: 'a mouse', missing: 'hand' }
 const askOutput = {
-  kind: 'ask_user',
+  kind: 'ask_user_questions',
   title: 'Questions',
   intro: 'A few details',
   submit_label: 'Go',
@@ -17,7 +17,7 @@ describe('ToolResult', () => {
     const wrapper = mount(ToolResult, {
       props: {
         part: {
-          type: 'tool-ask_user',
+          type: 'tool-ask_user_questions',
           state: 'output-available',
           input: askInput,
           output: askOutput,
@@ -30,16 +30,16 @@ describe('ToolResult', () => {
 
   it('shows progress while the form is being written, never the tool arguments', () => {
     const wrapper = mount(ToolResult, {
-      props: { part: { type: 'tool-ask_user', state: 'input-available', input: askInput } },
+      props: { part: { type: 'tool-ask_user_questions', state: 'input-available', input: askInput } },
     })
     expect(wrapper.find('[data-testid="ask-user-form"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('ask_user')
+    expect(wrapper.text()).toContain('ask_user_questions')
   })
 
   it('falls back to the status when the tool answered with text instead of a form', () => {
     const wrapper = mount(ToolResult, {
       props: {
-        part: { type: 'tool-ask_user', state: 'output-available', output: 'could not prepare' },
+        part: { type: 'tool-ask_user_questions', state: 'output-available', output: 'could not prepare' },
       },
     })
     expect(wrapper.find('[data-testid="ask-user-form"]').exists()).toBe(false)
@@ -49,7 +49,7 @@ describe('ToolResult', () => {
     const wrapper = mount(ToolResult, {
       props: {
         part: {
-          type: 'tool-ask_user',
+          type: 'tool-ask_user_questions',
           state: 'output-available',
           input: askInput,
           output: askOutput,

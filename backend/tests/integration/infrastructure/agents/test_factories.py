@@ -49,18 +49,35 @@ def test_builders_wire_provider_settings() -> None:
 
 def test_orchestrator_exposes_the_questions_and_every_specialist() -> None:
     assert set(build()._function_toolset.tools) == {
-        "ask_user",
+        "ask_user_questions",
         "web_research",
         "shopping",
         "travel",
     }
 
 
-def test_ask_user_has_a_flat_schema_a_small_model_can_fill() -> None:
-    schema = build()._function_toolset.tools["ask_user"].function_schema.json_schema
+def test_ask_user_questions_has_a_flat_schema_a_small_model_can_fill() -> None:
+    schema = build()._function_toolset.tools["ask_user_questions"].function_schema.json_schema
     assert set(schema["properties"]) == {"known", "missing"}
     assert all(prop["type"] == "string" for prop in schema["properties"].values())
     assert set(schema["required"]) == {"known", "missing"}
+
+
+def test_ask_user_questions_description_carries_the_contract_a_small_model_can_read() -> None:
+    tool = build()._function_toolset.tools["ask_user_questions"]
+    description = tool.description.lower()
+    for rule in (
+        "always use this tool to ask",  # mandatory
+        "when the user asks you to ask questions",
+        "never write questions in your reply",
+        "never invent an answer",
+        "one call",
+        "3 questions at most",
+        "2 rounds",
+        "one at a time",
+        "next message",
+    ):
+        assert rule in description
 
 
 class FakeQuestionWriter:
@@ -75,13 +92,13 @@ class FakeQuestionWriter:
         return build_questionnaire("Trip", "A few details", "Go", [Question("When?", ("AM", "PM"))])
 
 
-def test_ask_user_returns_the_form_the_browser_renders() -> None:
+def test_ask_user_questions_returns_the_form_the_browser_renders() -> None:
     writer = FakeQuestionWriter()
-    tool = build(question_writer=writer)._function_toolset.tools["ask_user"]
+    tool = build(question_writer=writer)._function_toolset.tools["ask_user_questions"]
     payload = asyncio.run(tool.function(context(), "Lille to Brussels, 2 people", "time, budget"))
 
     assert writer.calls == [("Lille to Brussels, 2 people", "time, budget")]
-    assert payload["kind"] == "ask_user"
+    assert payload["kind"] == "ask_user_questions"
     assert (payload["title"], payload["intro"], payload["submit_label"]) == (
         "Trip",
         "A few details",
@@ -92,7 +109,7 @@ def test_ask_user_returns_the_form_the_browser_renders() -> None:
 
 def test_a_form_that_cannot_be_written_does_not_end_the_conversation() -> None:
     failing = FakeQuestionWriter(InvalidQuestionnaireError("nothing usable"))
-    tool = build(question_writer=failing)._function_toolset.tools["ask_user"]
+    tool = build(question_writer=failing)._function_toolset.tools["ask_user_questions"]
     result = asyncio.run(tool.function(context(), "known", "missing"))
     assert isinstance(result, str)
     assert "short message" in result
@@ -124,20 +141,30 @@ def test_specialist_tool_delegates_reports_and_merges_usage() -> None:
     assert parent.total_tokens == 4
 
 
-def test_a_specialist_runs_once_per_message_even_when_called_twice() -> None:
+def test_a_specialist_answers_two_different_questions_in_one_message() -> None:
     search = FakeSearch(down=True)
     tool = build(search=search)._function_toolset.tools["web_research"]
 
     async def both() -> tuple[Any, Any]:
         results = await asyncio.gather(
-            tool.function(context(), "first question"), tool.function(context(), "same again")
+            tool.function(context(), "first question"), tool.function(context(), "second question")
         )
         return results[0], results[1]
 
     first, second = asyncio.run(both())
-    assert first["kind"] == "web_research"
-    assert isinstance(second, str)
-    assert search.queries == ["first question"]
+    assert first["kind"] == second["kind"] == "web_research"
+    assert search.queries == ["first question", "second question"]
+
+
+def test_a_repeated_identical_call_runs_too_the_call_limit_bounds_the_cost() -> None:
+    search = FakeSearch(down=True)
+    tool = build(search=search)._function_toolset.tools["web_research"]
+
+    first = asyncio.run(tool.function(context(), "why is the sky blue?"))
+    second = asyncio.run(tool.function(context(), "why is the sky blue?"))
+
+    assert first["kind"] == second["kind"] == "web_research"
+    assert search.queries == ["why is the sky blue?", "why is the sky blue?"]
 
 
 class FakeTravelPlanner:
@@ -151,7 +178,7 @@ class FakeTravelPlanner:
         return TravelResult("ok", answer="## Flights")
 
 
-def test_travel_delegates_with_one_brief_reports_steps_and_runs_once_per_message() -> None:
+def test_travel_delegates_with_one_brief_and_again_for_a_second_brief() -> None:
     events: list[DelegationEvent] = []
 
     async def sink(event: DelegationEvent) -> None:
@@ -164,15 +191,17 @@ def test_travel_delegates_with_one_brief_reports_steps_and_runs_once_per_message
 
     async def twice() -> tuple[Any, Any]:
         results = await asyncio.gather(
-            tool.function(context(), "CDG to BCN, 2027-03-12"), tool.function(context(), "again")
+            tool.function(context(), "CDG to BCN, 2027-03-12"),
+            tool.function(context(), "CDG to BCN, 2027-03-12, cheaper flights"),
         )
         return results[0], results[1]
 
     first, second = asyncio.run(twice())
 
-    assert first == {"kind": "travel", "status": "ok", "answer": "## Flights", "detail": None}
-    assert isinstance(second, str)
-    assert planner.requests == ["CDG to BCN, 2027-03-12"]
+    proposal = {"kind": "travel", "status": "ok", "answer": "## Flights", "detail": None}
+    assert first == proposal
+    assert second == proposal
+    assert planner.requests == ["CDG to BCN, 2027-03-12", "CDG to BCN, 2027-03-12, cheaper flights"]
     assert {e.specialist for e in events} == {AgentRole.TRAVEL}
     assert next(e.kind for e in events) is DelegationEventKind.START
     assert any(e.tool_name == "search_flights" for e in events)
