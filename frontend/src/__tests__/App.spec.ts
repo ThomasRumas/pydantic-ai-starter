@@ -150,16 +150,18 @@ describe('App', () => {
     expect(details.text()).toContain('0 / 8192')
   })
 
-  it('keeps delegated work out of the chat flow until specialists run', () => {
+  it('renders no delegated work and no specialist region before any run', () => {
     const wrapper = mount(App)
 
     expect(wrapper.get('[aria-label="AI chat console"]')).toBeTruthy()
     expect(wrapper.find('[data-layout-region="specialist-aside"]').exists()).toBe(false)
+    expect(wrapper.find('[data-specialist]').exists()).toBe(false)
   })
 
-  it('renders streamed delegated work inline in the chat console, collapsible', async () => {
+  it('renders streamed delegated work inline in the assistant reply, collapsible', async () => {
     chatState.messages.value = [
       { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Research this' }] },
+      { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Working on it' }] },
     ]
     const wrapper = mount(App)
     chatOptions.onData?.({
@@ -195,28 +197,27 @@ describe('App', () => {
     })
     await nextTick()
 
+    // 009: the run belongs to the assistant reply, not a separate region beside the thread
     const chat = wrapper.get('[data-layout-region="chat"]')
-    const aside = chat.get('[data-layout-region="specialist-aside"]')
-    const specialist = aside.get('[data-specialist="web_research"]')
-    expect(aside.attributes('aria-label')).toBe('Delegated specialist work')
-    expect(aside.text()).toContain('Web research')
-    expect(aside.text()).not.toContain('Delegated work')
-    expect(
-      aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded'),
-    ).toBe('false')
-    expect(specialist.text()).toContain('Live research')
-    expect(specialist.text()).toContain('Input: 12')
-    expect(specialist.text()).toContain('Output: 8')
-    expect(specialist.text()).toContain('Cache read: 4')
-    expect(specialist.text()).not.toContain('Model:')
-    expect(specialist.text()).not.toContain('Context:')
+    expect(wrapper.find('[data-layout-region="specialist-aside"]').exists()).toBe(false)
+    expect(wrapper.find('aside').exists()).toBe(false)
+    const assistantReply = chat.get('[data-role="assistant"]')
+    const panel = assistantReply.get('[data-specialist="web_research"]')
+    expect(panel.text()).toContain('Web research')
+    expect(panel.text()).toContain('Live research')
+    expect(panel.text()).toContain('Input: 12')
+    expect(panel.text()).toContain('Output: 8')
+    expect(panel.text()).toContain('Cache read: 4')
+    expect(panel.text()).not.toContain('Model:')
+    expect(panel.text()).not.toContain('Context:')
     expect(chat.get('[aria-label="Conversation"]').text()).toContain('Live research')
     expect(wrapper.text()).toContain('Research this')
+    expect(panel.element.previousElementSibling).toBeNull() // rows lead the reply content
 
-    await aside.get('button[aria-controls="delegated-work-panels"]').trigger('click')
-    expect(
-      aside.get('button[aria-controls="delegated-work-panels"]').attributes('aria-expanded'),
-    ).toBe('true')
+    const collapsible = panel.get('[data-slot="trace-collapsible"]')
+    expect(collapsible.attributes('data-state')).toBe('closed') // auto-collapsed on completion
+    await panel.get('[data-slot="trace-collapsible-trigger"]').trigger('click')
+    expect(collapsible.attributes('data-state')).toBe('open')
   })
 
   it('keeps safe metadata values when model metadata fetch fails', async () => {

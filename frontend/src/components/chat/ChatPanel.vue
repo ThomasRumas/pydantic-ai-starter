@@ -61,7 +61,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '../ui/trace'
-import DelegatedSpecialistAside from './DelegatedSpecialistAside.vue'
+import DelegatedSpecialistPanel from './DelegatedSpecialistPanel.vue'
 import ToolResult from './ToolResult.vue'
 import { cleanOutgoingChatHistory } from '../../services/chat-history/chat-history'
 import {
@@ -104,7 +104,7 @@ const specialistPanels = ref<Record<string, DelegatedSpecialistPanelState>>({})
 const specialistPanelList = computed(() => Object.values(specialistPanels.value))
 // Open state of each reasoning row, set once the person toggles it; unset rows follow streaming.
 const reasoningOpen = ref<Record<string, boolean | undefined>>({})
-// Completed runs stay pinned to the user message that started them, for the current chat only.
+// Completed runs stay pinned to the assistant reply they belong to, for the current chat only.
 const panelHistory = ref<Record<string, DelegatedSpecialistPanelState[]>>({})
 const catalog = ref<ModelCatalog>({ models: [], activeModel: null, maxUploadBytes: null })
 const pendingFiles = ref<File[]>([])
@@ -291,28 +291,31 @@ const thinkingRowVisible = computed(() => {
   return isBusy.value && (last?.parts ?? []).some((part) => part.type === 'reasoning' && part.state === 'streaming')
 })
 
-function lastUserMessageId(): string | null {
+function lastAssistantMessageId(): string | null {
   for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
     const message = chat.messages[i]
-    if (message?.role === 'user') return message.id
+    if (message?.role === 'assistant') return message.id
   }
   return null
 }
 
-function closeSpecialistRun(userMessageId?: string) {
-  const id = userMessageId ?? lastUserMessageId()
+function closeSpecialistRun(replyMessageId?: string) {
+  const id = replyMessageId ?? lastAssistantMessageId()
   const panels = Object.values(specialistPanels.value)
   if (id && panels.length) panelHistory.value = { ...panelHistory.value, [id]: panels }
   specialistPanels.value = {}
 }
 
-function panelsFor(messageId: string): DelegatedSpecialistPanelState[] {
-  return panelHistory.value[messageId] ?? []
-}
-
-const currentRunPromptId = computed(() =>
-  specialistPanelList.value.length ? lastUserMessageId() : null,
+const currentRunAssistantId = computed(() =>
+  specialistPanelList.value.length ? lastAssistantMessageId() : null,
 )
+
+// A reply shows its pinned run; while the run streams, the live list renders in the same reply.
+function panelsToShowFor(messageId: string): DelegatedSpecialistPanelState[] {
+  const historical = panelHistory.value[messageId]
+  if (historical?.length) return historical
+  return messageId === currentRunAssistantId.value ? specialistPanelList.value : []
+}
 
 // One definition for both branches of the thread: parts render identically, only the wrapper differs.
 const [DefineMessageParts, MessageParts] = createReusableTemplate<{ message: UIMessage }>()
@@ -366,7 +369,7 @@ watch(status, async (value, previous) => {
   const exchange = completedExchange(chat.messages, pending.prompt)
   pendingExchange = null
   exchangeInFlight = false
-  closeSpecialistRun(exchange?.[0]?.id)
+  closeSpecialistRun(exchange?.[1]?.id)
   if (exchange) {
     const sessionId = pending.sessionId
     store.appendCompletedExchange(exchange)
@@ -528,17 +531,15 @@ onUnmounted(() => {
               </Message>
               <Message v-else :data-role="message.role">
                 <MessageContent class="gap-3 text-sm leading-6">
+                  <!-- 009: delegated runs are rows of this reply, ahead of its reasoning/tool rows -->
+                  <DelegatedSpecialistPanel
+                    v-for="panel in panelsToShowFor(message.id)"
+                    :key="panel.invocation_id"
+                    :panel="panel"
+                  />
                   <MessageParts :message="message" />
                 </MessageContent>
               </Message>
-              <DelegatedSpecialistAside
-                v-if="panelsFor(message.id).length"
-                :panels="panelsFor(message.id)"
-              />
-              <DelegatedSpecialistAside
-                v-else-if="message.id === currentRunPromptId"
-                :panels="specialistPanelList"
-              />
             </MessageScrollerItem>
             <div
               v-if="isBusy && !thinkingRowVisible"

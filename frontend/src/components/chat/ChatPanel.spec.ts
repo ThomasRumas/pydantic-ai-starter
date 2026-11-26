@@ -1164,6 +1164,10 @@ describe('ChatPanel', () => {
       messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }],
     })
     const wrapper = mount(ChatPanel)
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
       data: {
@@ -1198,7 +1202,14 @@ describe('ChatPanel', () => {
     await nextTick()
 
     expect(wrapper.findAll('[data-specialist="web_research"]')).toHaveLength(1)
-    expect(wrapper.get('[data-layout-region="specialist-aside"]').text()).toContain('live research')
+    // 009: the run streams as rows of the assistant reply it belongs to, never a separate region
+    const assistantReply = wrapper.get('[data-role="assistant"]')
+    expect(assistantReply.get('[data-specialist="web_research"]').text()).toContain('live research')
+    expect(
+      assistantReply.get('[data-specialist="web_research"]').element.previousElementSibling,
+    ).toBeNull()
+    expect(wrapper.find('[data-layout-region="specialist-aside"]').exists()).toBe(false)
+    expect(wrapper.find('aside').exists()).toBe(false)
     expect(messages.value).not.toContainEqual(expect.objectContaining({ id: 'live research' }))
     expect(await new SessionDatabase().read('transient-test')).toEqual({
       id: 'transient-test',
@@ -1209,7 +1220,10 @@ describe('ChatPanel', () => {
   })
 
   it('rejects malformed specialist events without changing the current snapshot', async () => {
-    messages.value = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }]
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
     const wrapper = mount(ChatPanel)
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
@@ -1241,7 +1255,10 @@ describe('ChatPanel', () => {
   })
 
   it('cancels specialist panels on stop and clears them on session changes', async () => {
-    messages.value = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }]
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
     const store = useSessionStore()
     const first = store.createSession()
     const second = store.createSession()
@@ -1264,9 +1281,10 @@ describe('ChatPanel', () => {
     await nextTick()
     await wrapper.get('[aria-label="Stop generating"]').trigger('click')
     await nextTick()
-    const aside = wrapper.get('[data-layout-region="specialist-aside"]')
-    expect(aside.text()).toContain('Shopping')
-    expect(aside.text()).toContain('cancelled')
+    const assistantReply = wrapper.get('[data-role="assistant"]')
+    expect(assistantReply.text()).toContain('Shopping')
+    expect(assistantReply.text()).toContain('cancelled')
+    expect(wrapper.find('aside').exists()).toBe(false)
 
     chatOptions.onData?.({
       type: 'data-delegated-specialist',
@@ -1282,11 +1300,14 @@ describe('ChatPanel', () => {
     store.selectSession(second.id)
     await nextTick()
 
-    expect(wrapper.find('[data-layout-region="specialist-aside"]').exists()).toBe(false)
+    expect(wrapper.find('[data-specialist]').exists()).toBe(false)
   })
 
   it('renders repeated same-specialist invocations as separate transient panels', async () => {
-    messages.value = [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] }]
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
     const wrapper = mount(ChatPanel)
     for (const invocation_id of ['first', 'second']) {
       chatOptions.onData?.({
@@ -1314,12 +1335,54 @@ describe('ChatPanel', () => {
     }
     await nextTick()
 
-    const aside = wrapper.get('[data-layout-region="specialist-aside"]')
-    expect(aside.findAll('[data-specialist]')).toHaveLength(2)
-    expect(aside.text()).toContain('Input: 2')
-    expect(aside.text()).toContain('Input: 7')
+    const assistantReply = wrapper.get('[data-role="assistant"]')
+    expect(assistantReply.findAll('[data-specialist]')).toHaveLength(2)
+    expect(assistantReply.text()).toContain('Input: 2')
+    expect(assistantReply.text()).toContain('Input: 7')
     expect(JSON.stringify(messages.value)).not.toContain('web-model')
   })
+
+  it('pins a completed delegated run to the same assistant reply it streamed into', async () => {
+    const store = useSessionStore()
+    store.createSession()
+    messages.value = [
+      { id: 'u', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+      { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'answer' }] },
+    ]
+    const wrapper = mount(ChatPanel)
+    await wrapper.get('textarea').setValue('go')
+    await wrapper.get('form').trigger('submit')
+    chatOptions.onData?.({
+      type: 'data-delegated-specialist',
+      data: {
+        specialist: 'web_research',
+        invocation_id: 'first',
+        event: 'start',
+        model: 'web-model',
+        context_size: 8192,
+      },
+    })
+    await nextTick()
+    expect(wrapper.findAll('[data-role="assistant"] [data-specialist="web_research"]')).toHaveLength(
+      1,
+    ) // live
+
+    status.value = 'streaming'
+    await nextTick()
+    status.value = 'ready'
+    await nextTick()
+    await nextTick()
+
+    // pinned under the same reply id the live run streamed into: same rows, no relocation
+    expect(wrapper.findAll('[data-role="assistant"] [data-specialist="web_research"]')).toHaveLength(
+      1,
+    )
+    wrapper.unmount()
+  })
+
+  // EC-1 sequential-pin and EC-4 regenerate-drop stay untestable here: the mocked Chat.messages
+  // getter hands over a plain array, so the rendered thread freezes after first render and any
+  // later SDK thread growth/replacement (the mid-stream state these flows depend on) never renders.
   it('persists file parts through completion and re-renders them after reload', async () => {
     const store = useSessionStore()
     const session = store.createSession()
