@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/candidate.json",
+    "sha256": "fbcf1437e9eb5be91105323d713ece6fb7097c1226f7854231d5691d33105cca",
+    "bytes": 11327
+  },
+  "artifact": {
+    "path": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/containers.html",
+    "sha256": "eb0a701494eb3aa46627a3bf3fd64c59206bd7b25082171253fe6ba1366a7d45",
+    "bytes": 855966
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/review-2/containers.finalize.json",
+    "summaryReceipt": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/review-2/containers.finalize-summary.json",
+    "browserCheckReceipt": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/review-2/containers.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.3.1",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.1",
+    "severity": "normal",
+    "summary": "Polishes automatic Architecture layout, spine labels, crossing reduction, and Classic styling, and deduplicates cited Explainer files.",
+    "checkedAt": "2026-11-26T12:21:40.061Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.3.1. A previous check at 2026-11-26T12:21:40.061Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.1. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:b92b4d55446966fd74e5338a45d6de9a7a1b194420cd5eb14d2cdc39f1053b80"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2300,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1,
+      "routesOverSuggestedBends": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "agents-crawler",
+            "from": "agents",
+            "to": "crawler",
+            "label": "page reads",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "right": {
+            "id": "agents-ddgs",
+            "from": "agents",
+            "to": "web",
+            "label": "DuckDuckGo (ddgs)",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "point": [
+            794,
+            388
+          ],
+          "sharedNode": "agents"
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "agents-ddgs",
+            "from": "agents",
+            "to": "web",
+            "label": "DuckDuckGo (ddgs)",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "bends": 4,
+          "stretch": 1.113
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "agents → crawler and agents → web cross next to agents: move node crawler or web so the two reach agents from different sides (for example one level with it, one directly above or below it).",
+      "agents → web needs 4 bends: move node agents or web so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

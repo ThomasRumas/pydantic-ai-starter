@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Pydantic AI starter — containers",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": ".archify/architecture-containers-20261126-132055/containers.html",
+    "repository": {
+      "url": "ssh://git@forgejo.localhost:2222/default/pydantic-ai-starter.git",
+      "link_mode": "local-only",
+      "revision": "332e95588799fd9bfe40c33bc54a0240aad918ae"
+    },
+    "views": [
+      {
+        "id": "chat",
+        "label": "One chat round trip",
+        "focus": [
+          "user",
+          "spa",
+          "api",
+          "agents"
+        ],
+        "note": "POST /api/chat streams the AI SDK data protocol; delegated runs are merged into that stream."
+      },
+      {
+        "id": "run",
+        "label": "The agent run",
+        "focus": [
+          "agents",
+          "llama",
+          "searxng",
+          "trvl",
+          "crawler"
+        ],
+        "note": "Orchestrator, specialists and helper agents call one OpenAI-compatible endpoint."
+      },
+      {
+        "id": "web",
+        "label": "Web access",
+        "focus": [
+          "agents",
+          "web",
+          "searxng",
+          "crawler"
+        ],
+        "note": "DuckDuckGo for research, SearXNG for shopping, Crawl4AI for the pages."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "Operator",
+      "sublabel": "prompts and answers",
+      "icon": "person",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        120,
+        60
+      ],
+      "sources": [
+        {
+          "path": "frontend/src/components/chat/ChatPanel.vue",
+          "line": 416,
+          "end_line": 420,
+          "label": "sendPrompt"
+        }
+      ]
+    },
+    {
+      "id": "spa",
+      "type": "frontend",
+      "label": "Chat UI",
+      "sublabel": "Vue 3 + AI SDK v7",
+      "tag": "Vite dev :5173",
+      "pos": [
+        230,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "frontend/src/components/chat/ChatPanel.vue",
+          "line": 123,
+          "end_line": 151,
+          "label": "Chat transport"
+        },
+        {
+          "path": "frontend/package.json",
+          "line": 20,
+          "end_line": 25,
+          "label": "ai v7 deps"
+        }
+      ]
+    },
+    {
+      "id": "indexeddb",
+      "type": "database",
+      "label": "Sessions",
+      "sublabel": "browser IndexedDB",
+      "pos": [
+        230,
+        140
+      ],
+      "size": [
+        140,
+        56
+      ],
+      "sources": [
+        {
+          "path": "frontend/src/services/session/session.database.ts",
+          "line": 14,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "API process",
+      "sublabel": "FastAPI /api :8000",
+      "tag": "uvicorn",
+      "pos": [
+        480,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "backend/src/presentation/http/app.py",
+          "line": 40,
+          "end_line": 78,
+          "label": "app factory"
+        },
+        {
+          "path": "backend/src/presentation/http/api/routers/__init__.py",
+          "line": 12,
+          "end_line": 19,
+          "label": "api router"
+        }
+      ]
+    },
+    {
+      "id": "metrics",
+      "type": "database",
+      "label": "Token counters",
+      "sublabel": "in-process session store",
+      "pos": [
+        480,
+        140
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "sources": [
+        {
+          "path": "backend/src/infrastructure/observability/session_store.py",
+          "line": 11,
+          "end_line": 18
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "backend",
+      "label": "Agent runtime",
+      "sublabel": "orchestrator + specialists + helpers",
+      "tag": "Pydantic AI",
+      "pos": [
+        740,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "backend/src/infrastructure/agents/orchestrator.py",
+          "line": 50,
+          "end_line": 82,
+          "label": "build_orchestrator_agent"
+        },
+        {
+          "path": "backend/src/bootstrap.py",
+          "line": 52,
+          "end_line": 62,
+          "label": "composition root"
+        }
+      ]
+    },
+    {
+      "id": "llama",
+      "type": "external",
+      "label": "Model provider",
+      "sublabel": "OpenAI-compatible endpoint",
+      "tag": "llama.cpp :8080",
+      "pos": [
+        1010,
+        300
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "sources": [
+        {
+          "path": "compose.yml",
+          "line": 3,
+          "end_line": 12
+        },
+        {
+          "path": "config/models.ini",
+          "line": 10,
+          "end_line": 12,
+          "label": "LFM3-1.7B, 32k ctx"
+        },
+        {
+          "path": "backend/src/infrastructure/agents/common.py",
+          "line": 65,
+          "end_line": 70,
+          "label": "OpenAIProvider"
+        }
+      ]
+    },
+    {
+      "id": "crawler",
+      "type": "backend",
+      "label": "Crawl4AI",
+      "sublabel": "one shared Chromium",
+      "tag": "no page cache",
+      "pos": [
+        230,
+        470
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "sources": [
+        {
+          "path": "backend/src/infrastructure/crawling/crawl4ai_reader.py",
+          "line": 72,
+          "end_line": 95,
+          "label": "fetch"
+        },
+        {
+          "path": "backend/src/infrastructure/crawling/crawl4ai_reader.py",
+          "line": 112,
+          "end_line": 121,
+          "label": "crawl_site"
+        }
+      ]
+    },
+    {
+      "id": "searxng",
+      "type": "external",
+      "label": "SearXNG",
+      "sublabel": "search JSON API :10000",
+      "tag": "curated engines",
+      "pos": [
+        740,
+        470
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "sources": [
+        {
+          "path": "compose.yml",
+          "line": 31,
+          "end_line": 38
+        },
+        {
+          "path": "backend/src/infrastructure/crawling/searxng.py",
+          "line": 18,
+          "end_line": 36
+        }
+      ]
+    },
+    {
+      "id": "trvl",
+      "type": "external",
+      "label": "trvl MCP",
+      "sublabel": "live travel data :10001",
+      "tag": "6 tools exposed",
+      "pos": [
+        1010,
+        470
+      ],
+      "size": [
+        160,
+        56
+      ],
+      "sources": [
+        {
+          "path": "compose.yml",
+          "line": 40,
+          "end_line": 52
+        },
+        {
+          "path": "backend/src/infrastructure/agents/travel.py",
+          "line": 93,
+          "end_line": 102,
+          "label": "filtered toolset"
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "external",
+      "label": "Public web",
+      "sublabel": "search engines and shops",
+      "pos": [
+        480,
+        470
+      ],
+      "size": [
+        140,
+        60
+      ],
+      "sources": [
+        {
+          "path": "backend/src/infrastructure/crawling/merchants.py",
+          "line": 8,
+          "end_line": 31
+        },
+        {
+          "path": "backend/src/infrastructure/crawling/duckduckgo.py",
+          "line": 21,
+          "end_line": 35
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Browser",
+      "wraps": [
+        "spa",
+        "indexeddb"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Loopback only 127.0.0.1 :10000 / :10001",
+      "wraps": [
+        "searxng",
+        "trvl"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-spa",
+      "from": "user",
+      "to": "spa",
+      "label": "prompts",
+      "variant": "emphasis"
+    },
+    {
+      "id": "spa-sessions",
+      "from": "spa",
+      "to": "indexeddb",
+      "label": "sessions",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "spa-api",
+      "from": "spa",
+      "to": "api",
+      "label": "chat stream",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-metrics",
+      "from": "api",
+      "to": "metrics",
+      "label": "tokens",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "api-agents",
+      "from": "api",
+      "to": "agents",
+      "label": "dispatch run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "agents-llama",
+      "from": "agents",
+      "to": "llama",
+      "label": "completions",
+      "variant": "emphasis"
+    },
+    {
+      "id": "agents-searxng",
+      "from": "agents",
+      "to": "searxng",
+      "label": "search JSON",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "agents-trvl",
+      "from": "agents",
+      "to": "trvl",
+      "label": "MCP tools",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "agents-crawler",
+      "from": "agents",
+      "to": "crawler",
+      "label": "page reads",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "agents-ddgs",
+      "from": "agents",
+      "to": "web",
+      "label": "DuckDuckGo (ddgs)",
+      "fromSide": "bottom",
+      "toSide": "bottom"
+    },
+    {
+      "id": "crawler-web",
+      "from": "crawler",
+      "to": "web",
+      "label": "HTTP pages"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Browser side",
+      "items": [
+        "ai v7 Chat + DefaultChatTransport to VITE_API_URL/api/chat, x-session-id header",
+        "Sessions, messages and finished tool parts live in IndexedDB, not on the server",
+        "GET /api/models-info and GET /api/agents; WS /api/logs/ws streams backend logs"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "One backend process",
+      "items": [
+        "uvicorn + FastAPI: presentation, application, domain and infrastructure layers",
+        "The agent runtime and Crawl4AI's Chromium run inside that process; the composition root wires them",
+        "Session token counters are in-memory; there is no database in this starter"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Model provider",
+      "items": [
+        "Docker compose runs llama.cpp on :8080 with LiquidAI LFM3-1.7B Q4_K_M, ctx-size 32768",
+        "config.toml [defaults] plus per-agent [agents.*] overrides: each role can use another endpoint and model",
+        "Model list is discovered from /models at startup; a failure there aborts startup"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Web access",
+      "items": [
+        "Research questions go to DuckDuckGo through ddgs; shopping queries go to SearXNG",
+        "SearXNG is kept to bing, duckduckgo, wikipedia, github, stackoverflow (verified live 2026-11-25)",
+        "Crawl4AI reads pages and does a bounded same-domain crawl; shops are declared in code"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Agent topology",
+      "items": [
+        "orchestrator_agent owns four tools: ask_user_questions, web_research, shopping, travel",
+        "Specialists are self-contained: they get one brief, never the chat history",
+        "Ceilings: 2 specialist calls per message, 2 question rounds, 8 travel tool calls"
+      ]
+    }
+  ]
+}

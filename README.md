@@ -1,11 +1,13 @@
 # Pydantic AI starter
 
+Documentation index: [docs/README.md](docs/README.md).
+
 Backend uses an orchestrator and three specialists:
 
 - `orchestrator_agent` decides what to do (system prompt: `backend/system_prompts/orchestrator.md`)
   and exposes four tools: `ask_user_questions` (all the missing details in one call, shown as a form),
   `web_research`, `shopping` and `travel`.
-- `web_research` searches the web with SearXNG, reads the pages with Crawl4AI and writes a cited answer.
+- `web_research` searches the web with DuckDuckGo (`ddgs`), reads the pages with Crawl4AI and writes a cited answer.
 - `shopping` searches the configured merchants (`backend/src/infrastructure/crawling/merchants.py`),
   reads their product pages (Schema.org) and returns ranked recommendations.
 - `travel` is an agent that reads live flights, stays, ground transport and weather from the

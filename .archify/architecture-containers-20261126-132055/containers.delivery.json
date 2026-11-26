@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "2e49f5a2-ab92-452e-8a91-27334fd9bcdd",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/candidate.json",
+  "output": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/pydantic-ai-starter/.archify/architecture-containers-20261126-132055/containers.html",
+  "specification": {
+    "sha256": "fbcf1437e9eb5be91105323d713ece6fb7097c1226f7854231d5691d33105cca",
+    "bytes": 11327
+  },
+  "artifact": {
+    "sha256": "eb0a701494eb3aa46627a3bf3fd64c59206bd7b25082171253fe6ba1366a7d45",
+    "bytes": 855966
+  }
+}
