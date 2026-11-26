@@ -12,6 +12,7 @@ from src.domain.agents import AgentRole, AgentSettings
 from src.domain.delegation import DelegationEvent, DelegationEventKind
 from src.domain.errors import InvalidQuestionnaireError
 from src.domain.questions import Question, Questionnaire, build_questionnaire
+from src.domain.research import SearchHit
 from src.domain.travel import TravelResult
 from src.infrastructure.agents.orchestrator import build_orchestrator_agent
 from src.infrastructure.crawling.merchants import MERCHANTS
@@ -28,7 +29,8 @@ SAMPLE_SETTINGS = AgentSettings(
 def build(**kwargs: Any):
     return build_orchestrator_agent(
         SAMPLE_SETTINGS,
-        search=kwargs.pop("search", FakeSearch(down=True)),
+        research_search=kwargs.pop("research_search", FakeSearch(down=True)),
+        shopping_search=kwargs.pop("shopping_search", FakeSearch(down=True)),
         reader=FakeReader(),
         merchants=MERCHANTS,
         **kwargs,
@@ -143,7 +145,7 @@ def test_specialist_tool_delegates_reports_and_merges_usage() -> None:
 
 def test_a_specialist_answers_two_different_questions_in_one_message() -> None:
     search = FakeSearch(down=True)
-    tool = build(search=search)._function_toolset.tools["web_research"]
+    tool = build(research_search=search)._function_toolset.tools["web_research"]
 
     async def both() -> tuple[Any, Any]:
         results = await asyncio.gather(
@@ -158,13 +160,24 @@ def test_a_specialist_answers_two_different_questions_in_one_message() -> None:
 
 def test_a_repeated_identical_call_runs_too_the_call_limit_bounds_the_cost() -> None:
     search = FakeSearch(down=True)
-    tool = build(search=search)._function_toolset.tools["web_research"]
+    tool = build(research_search=search)._function_toolset.tools["web_research"]
 
     first = asyncio.run(tool.function(context(), "why is the sky blue?"))
     second = asyncio.run(tool.function(context(), "why is the sky blue?"))
 
     assert first["kind"] == second["kind"] == "web_research"
     assert search.queries == ["why is the sky blue?", "why is the sky blue?"]
+
+
+def test_web_research_asks_the_research_engine_and_never_the_shopping_one() -> None:
+    research, shopping = FakeSearch(down=True), FakeSearch(hits=[SearchHit("t", "https://a", "s")])
+    tool = build(research_search=research, shopping_search=shopping)._function_toolset.tools[
+        "web_research"
+    ]
+    payload = asyncio.run(tool.function(context(), "why is the sky blue?"))
+    assert payload["status"] == "search_unavailable"
+    assert research.queries == ["why is the sky blue?"]
+    assert shopping.queries == []
 
 
 class FakeTravelPlanner:

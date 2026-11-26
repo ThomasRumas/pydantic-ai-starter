@@ -11,6 +11,8 @@ from src.domain.errors import ConfigError, ModelCatalogError
 from src.domain.uploads import MAX_UPLOAD_BYTES_DEFAULT
 from src.infrastructure.config.settings import DEFAULT_CORS_ORIGINS, get_settings
 from src.infrastructure.config.toml_source import DEFAULT_CONFIG_PATH
+from src.infrastructure.crawling.duckduckgo import DuckDuckGoSearch
+from src.infrastructure.crawling.searxng import SearxngSearch
 from src.infrastructure.model_catalog.httpx_catalog import HttpxModelCatalog
 from src.infrastructure.observability.log_hub import LogHub
 from src.infrastructure.observability.pydantic_ai_tracker import RunTracker
@@ -287,6 +289,30 @@ def test_shared_client_closed_once_at_shutdown(tmp_path: Path, monkeypatch) -> N
     assert agents.status_code == info.status_code == 200
     assert info.json() == _models_body("orchestrator-model", 2048)
     assert events == [f"request {MODEL_URL}", "aclose"]
+
+
+def test_web_research_searches_duckduckgo_and_shopping_stays_on_searxng(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """AC-1/AC-3: the two search ports the orchestrator's use cases get, and which engine each is."""
+    _app_at_startup(tmp_path, monkeypatch, LAYERED_TOML)
+    _inject_shared_client(monkeypatch, {"orchestrator-model": 2048}, [])
+
+    captured: dict[str, object] = {}
+
+    def capture(settings, **kwargs):  # the builder seam: wiring is read, nothing runs
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("src.bootstrap.build_orchestrator_agent", capture)
+
+    app = get_app()
+    with TestClient(app):
+        pass
+
+    app.state.agent_builder(AgentSettings("sk-default", BASE_URL, "orchestrator-model", 2048))
+    assert isinstance(captured["research_search"], DuckDuckGoSearch)
+    assert isinstance(captured["shopping_search"], SearxngSearch)
 
 
 def test_client_survives_requests_without_its_own_lifespan(monkeypatch) -> None:

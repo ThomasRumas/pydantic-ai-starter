@@ -8,7 +8,7 @@ dependencies = [
     "fastapi[standard]>=0.141.1",
     "pydantic>=2.13.4",
     "pydantic-ai-harness>=0.21.0",
-    "pydantic-ai>=2.31.0",
+    "pydantic-ai[duckduckgo]>=2.31.0",
     "crawl4ai>=0.9.5",
 ]
 

@@ -50,7 +50,8 @@ def _is_cancelled(error: BaseException) -> bool:
 def build_orchestrator_agent(
     settings: AgentSettings,
     *,
-    search: WebSearch,
+    research_search: WebSearch,
+    shopping_search: WebSearch,
     reader: PageReader,
     merchants: tuple[Merchant, ...],
     tracker=None,
@@ -70,9 +71,9 @@ def build_orchestrator_agent(
     trip_settings = travel_settings or settings
     planner = travel_planner or PydanticAITravelPlanner(trip_settings, trvl_url, trvl_token)
     writer = question_writer or PydanticAIQuestionWriter(settings)
-    research = ResearchWeb(search, reader, PydanticAISynthesizer(research_settings))
+    research = ResearchWeb(research_search, reader, PydanticAISynthesizer(research_settings))
     compare = CompareProducts(
-        research=ResearchWeb(search, reader, PydanticAISynthesizer(shop_settings)),
+        research=ResearchWeb(shopping_search, reader, PydanticAISynthesizer(shop_settings)),
         reader=reader,
         planner=PydanticAIPlanner(shop_settings),
         extractor=PydanticAIExtractor(shop_settings),
