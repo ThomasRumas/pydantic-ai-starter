@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+# One job on purpose: the runner has capacity 1, so split jobs never run in parallel, and
+# coverage files stay in the same workspace, which avoids the artifact API (its ROOT_URL host,
+# forgejo.localhost, is unreachable from job containers).
+# No container: image — the ubuntu-latest label image (node:24-bookworm) already has node, git,
+# curl, tar and unzip, which the JS actions need. python 3.14 and uv are installed below.
+jobs:
+  ci:
+    name: lint, tests, build, sonar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+
+      # astr.sh does not resolve from this network, so use the GitHub release binary.
+      # shortcut: pinned to the runner's arch (linux/aarch64), pin another build when the
+      # runner gets an x86 host.
+      - name: Install uv
+        run: |
+          curl -LsSf https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz \
+            | tar -xz --strip-components=1 -C /usr/local/bin uv-aarch64-unknown-linux-gnu/uv uv-aarch64-unknown-linux-gnu/uvx
+          uv --version
+
+      - name: Backend (lint, type check, tests, build)
+        working-directory: backend
+        run: |
+          uv python install
+          uv sync --frozen
+          uv run ruff check .
+          uv run ty check .
+          uv run pytest -q --cov=src --cov-report=xml:coverage.xml
+          uv build
+
+      - name: Frontend (lint, tests, build)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run test:unit -- --run --coverage --coverage.reporter=lcov
+          npm run build
+
+      # The sonar-scanner Docker image is amd64 only and act_runner asks for the host's
+      # platform, so download the CLI archive, which ships a bundled JRE for aarch64.
+      - name: Sonar analysis
+        run: |
+          curl -fsSL -o /tmp/sonar-scanner.zip https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-7.3.0.5189-linux-aarch64.zip
+          unzip -q /tmp/sonar-scanner.zip -d /opt/sonar-scanner
+          /opt/sonar-scanner/sonar-scanner-7.3.0.5189-linux-aarch64/bin/sonar-scanner -Dsonar.qualitygate.wait=true
+        env:
+          # SONAR_HOST_URL must be http://sonarqube:9000: .localhost names do not resolve from
+          # the job containers (OrbStack), which is the only host SonarQube answers here.
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
