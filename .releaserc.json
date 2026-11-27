@@ -1,0 +1,28 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    "@semantic-release/changelog",
+    [
+      "@semantic-release/exec",
+      {
+        "prepareCmd": "sed -i 's/^version = .*/version = \"${nextRelease.version}\"/' backend/pyproject.toml && sed -i 's/\"version\": \"[^\"]*\"/\"version\": \"${nextRelease.version}\"/' frontend/package.json && sed -i 's/^sonar.projectVersion=.*/sonar.projectVersion=${nextRelease.version}/' sonar-project.properties"
+      }
+    ],
+    [
+      "@semantic-release/git",
+      {
+        "assets": [
+          "CHANGELOG.md",
+          "backend/pyproject.toml",
+          "frontend/package.json",
+          "sonar-project.properties"
+        ],
+        "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+      }
+    ],
+    ["@ribbon-studios/semantic-release-forgejo", {}]
+  ]
+}

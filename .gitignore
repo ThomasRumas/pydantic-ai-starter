@@ -3,6 +3,9 @@ __pycache__/
 *.py[oc]
 build/
 dist/
+# pytest --cov output, read by sonar-scanner
+backend/.coverage
+backend/coverage.xml
 wheels/
 *.egg-info
 
@@ -17,7 +20,10 @@ config.toml
 .agents/spec.md
 
 .codegraph
-.opencode
+# Engineering rules are repo content (agents and review tooling read them); everything else
+# under .opencode/ stays local. Keep the glob form: an ignored directory can never be re-included.
+.opencode/*
+!.opencode/rules
 .playwright-cli
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
