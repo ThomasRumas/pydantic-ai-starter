@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -18,7 +20,7 @@ from src.presentation.http.app import create_app
 from starlette.testclient import TestClient
 
 
-def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
+def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS, static_dir: Path | None = None):
     settings = AgentSettings("key", "https://api.example/v1", "model")
 
     class Catalog:
@@ -36,6 +38,7 @@ def _app(*, cors_origins: list[str] = DEFAULT_CORS_ORIGINS):
         agent_builder=builder,
         tracker_factory=lambda session: RunTracker(session=session),
         log_stream=LogHub(),
+        static_dir=static_dir,
     )
 
 
@@ -95,6 +98,56 @@ def test_agents_rejects_non_get_methods() -> None:
     with TestClient(_app()) as client:
         response = client.post("/api/agents")
     assert response.status_code == 405
+
+
+def test_static_dir_is_off_by_default(monkeypatch) -> None:
+    monkeypatch.delenv("STATIC_DIR", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert get_settings().static_dir is None
+    finally:
+        get_settings.cache_clear()
+
+
+def test_serving_is_disabled_without_a_static_dir() -> None:
+    with TestClient(_app()) as client:
+        assert client.get("/").status_code == 404
+
+
+def test_static_dir_serves_the_built_frontend_at_the_root(tmp_path) -> None:
+    (tmp_path / "index.html").write_text("<html>Signal console</html>", encoding="utf-8")
+    with TestClient(_app(static_dir=tmp_path)) as client:
+        page = client.get("/")
+    assert page.status_code == 200
+    assert "Signal console" in page.text
+
+
+def test_static_dir_does_not_shadow_the_api(tmp_path) -> None:
+    (tmp_path / "index.html").write_text("<html>Signal console</html>", encoding="utf-8")
+    with TestClient(_app(static_dir=tmp_path)) as client:
+        agents = client.get("/api/agents")
+        health = client.get("/health")
+        page = client.get("/")
+    assert agents.status_code == 200
+    assert agents.json()["agents"][0]["name"] == "orchestrator"
+    assert health.json() == {"status": "ok"}
+    assert "Signal console" in page.text
+
+
+@given(path=st.from_regex(r"[A-Za-z0-9_.-]{0,24}", fullmatch=True))
+def test_static_dir_serves_nothing_outside_it(path: str) -> None:
+    """Only the built frontend is reachable: a sibling secrets file never answers a URL."""
+    # tempfile, not the tmp_path fixture: Hypothesis keeps one dir across inputs.
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        web = root / "web"
+        web.mkdir()
+        (web / "index.html").write_text("<html>Signal console</html>", encoding="utf-8")
+        (root / "config.toml").write_text('api_key = "secret-key"\n', encoding="utf-8")
+        with TestClient(_app(static_dir=web)) as client:
+            response = client.get(f"/{path}")
+        assert response.status_code in (200, 404)
+        assert "secret-key" not in response.text
 
 
 def test_cors_defaults_to_local_origins(monkeypatch) -> None:

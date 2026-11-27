@@ -33,6 +33,23 @@ cp config.example.toml config.toml
 uv run main.py
 ```
 
+## Run with Docker
+
+The image builds the Vue console and serves it from the API process, so one container answers
+`http://localhost:8000` for both the UI and `/api`:
+
+```sh
+cp backend/config.example.toml backend/config.toml   # then fill in credentials
+docker compose up --build                            # UI + API on :8000, search and travel built in
+```
+
+`docker compose up --build` starts `app`, `searxng` and `trvl`, mounts your `config.toml` read-only and
+binds port 8000 to loopback only (the log feed is unauthenticated). Add `--profile llama` to also run
+llama.cpp on `:8080` and point `base_url` in `config.toml` at `http://llama-server:8080/v1`. The image
+carries Chromium for Crawl4AI, which makes it about 3 GB; `shm_size` is set for it.
+
+Dev still runs separately: `cd frontend && npm run dev` on `:5173` with the backend on `:8000`.
+
 Backend logs (`LOG_LEVEL`, default `INFO`) use uvicorn's console format. The same records, including
 uvicorn's, are streamed to the browser through `WS /api/logs/ws` (Logs screen). The feed is not
 authenticated: run it locally only.

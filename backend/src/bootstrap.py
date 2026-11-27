@@ -91,6 +91,7 @@ def get_app() -> FastAPI:
         tracker_factory=lambda session: RunTracker(session=session),
         log_stream=log_hub,
         max_upload_bytes=env.max_upload_bytes,
+        static_dir=env.static_dir,
     )
 
 

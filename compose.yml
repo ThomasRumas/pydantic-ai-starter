@@ -1,9 +1,39 @@
 
 services:
+  app:
+    # One image: the API serves the built Vue console at / and its endpoints under /api.
+    build: .
+    container_name: pydantic-ai-app
+    restart: unless-stopped
+    depends_on:
+      - searxng
+      - trvl
+
+    # Loopback on purpose: WS /api/logs/ws is unauthenticated, so keep it local unless you
+    # put something in front of it.
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    environment:
+      SEARXNG_URL: http://searxng:10000
+      TRVL_URL: http://trvl:8080/mcp
+      TRVL_TOKEN: ${TRVL_TOKEN:-local-dev-token}
+      CONFIG_PATH: /config/config.toml
+      LOG_LEVEL: INFO
+
+    volumes:
+      # Fill backend/config.toml from backend/config.example.toml; secrets stay out of the image.
+      - ./backend/config.toml:/config/config.toml:ro
+
+    # Chromium (Crawl4AI) needs /dev/shm bigger than the default 64MB.
+    shm_size: 1g
+
   llama-server:
+    # Optional local model: docker compose --profile llama up
     image: ghcr.io/ggml-org/llama.cpp:server
     container_name: liquid-llama-server
     restart: unless-stopped
+    profiles: ["llama"]
 
     ports:
       - "8080:8080"

@@ -1,0 +1,33 @@
+# Everything that is not source the image needs: node_modules, virtualenvs, local build
+# output, indexes, and anything holding credentials.
+.git
+.gitignore
+.codegraph
+.opencode
+.opencodereview
+.playwright
+.playwright-cli
+.pytest_cache
+.ruff_cache
+.hypothesis
+.agents
+.archify
+docs
+models
+config
+searxng
+*.md
+sonar-project.properties
+opencode.json
+skills-lock.json
+
+**/node_modules
+frontend/dist
+frontend/.eslintcache
+**/.venv
+**/__pycache__
+**/*.egg-info
+
+# Never bake secrets into the image: only config.example.toml is copied.
+backend/config.toml
+**/*.log

@@ -25,6 +25,7 @@ class Settings(BaseSettings):
         DEFAULT_CORS_ORIGINS  # env CORS_ORIGINS, json array
     )
     config_path: Path = DEFAULT_CONFIG_PATH  # env CONFIG_PATH
+    static_dir: Path | None = None  # env STATIC_DIR, the built frontend to serve at /
     max_upload_bytes: Annotated[int, Field(ge=1)] = MAX_UPLOAD_BYTES_DEFAULT  # env MAX_UPLOAD_BYTES
     searxng_url: str = "http://127.0.0.1:10000"  # env SEARXNG_URL
     trvl_url: str = "http://127.0.0.1:10001/mcp"  # env TRVL_URL

@@ -3,7 +3,7 @@
 **Trigger:** the user presses send in the chat composer (or presses stop). **Outcome:** the streamed
 answer, the specialist panels and the token counters reach the browser, and the exchange is saved in
 the browser's IndexedDB. **Reader:** a developer changing the chat protocol or the UI.
-**Last verified:** 2026-11-26.
+**Last verified:** 2026-11-27.
 
 Scope: everything the browser and the backend exchange over HTTP and one WebSocket. The agent-internal
 flow is in [orchestrator-delegation.md](./orchestrator-delegation.md); the process layout is in
@@ -12,7 +12,9 @@ flow is in [orchestrator-delegation.md](./orchestrator-delegation.md); the proce
 The transport is the **Vercel AI SDK data-stream protocol** (`pydantic_ai.ui.vercel_ai`, SDK version
 6) over one HTTP response — not a hand-rolled SSE contract. The browser side is `ai` v7 + `@ai-sdk/vue`
 `Chat` with `DefaultChatTransport` pointed at `${VITE_API_URL}/api/chat` (dev default
-`http://localhost:8000`).
+`http://localhost:8000`). In the Docker image the bundle is built with an empty `VITE_API_URL`, so the
+same endpoints become relative `/api/...` and the API process serves the built SPA at `/`
+(`StaticFiles`, `presentation/http/app.py`) — one origin, no CORS entry, no proxy.
 
 ```mermaid
 sequenceDiagram

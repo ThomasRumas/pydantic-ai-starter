@@ -6,7 +6,8 @@
 api_key = "sk-your-api-key"
 
 # Base URL of the OpenAI-compatible chat completions endpoint, e.g.
-# "https://api.openai.com/v1" for OpenAI itself.
+# "https://api.openai.com/v1" for OpenAI itself. With the local llama.cpp container
+# (docker compose --profile llama up) it is "http://llama-server:8080/v1".
 base_url = "https://api.openai.com/v1"
 
 # Model name served at that endpoint. Optional: when omitted, the first model

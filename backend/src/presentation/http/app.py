@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from src.application.ports import (
     AgentBuilder,
@@ -48,6 +50,7 @@ def create_app(
     tracker_factory: RunObserverFactory,
     log_stream: LogStream,
     max_upload_bytes: int = MAX_UPLOAD_BYTES_DEFAULT,
+    static_dir: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Pydantic AI Starter API", lifespan=lifespan)
     app.state.configuration = configuration
@@ -75,4 +78,7 @@ def create_app(
     app.include_router(create_api_router(), prefix="/api", tags=["api"])
     # Probes expect /health at the root, so it is mounted outside the versioned /api router.
     app.include_router(create_health_router(), tags=["health"])
+    # The built frontend last: the routers above match first, so /api and /health win over it.
+    if static_dir is not None:
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
     return app
